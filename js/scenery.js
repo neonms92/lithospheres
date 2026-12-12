@@ -1,12 +1,12 @@
 // Procedural "scenery" background layers. Every layer loops seamlessly around the sphere:
-// ridgelines use whole-number frequencies across the canvas width, and scattered shapes are
-// drawn again on the other side of the seam when they cross it.
+// mountain outlines repeat exactly once across the width, and shapes that cross the seam are
+// drawn again on the other side.
 
 export const LAYER_DEFS = {
   stars: { label: 'Starbursts', defaults: { on: false, color: '#ffffff', amount: 40, size: 60, nightSky: true, seed: 11 } },
   mountains: { label: 'Under mountains', defaults: { on: false, color: '#111111', amount: 9, size: 45, seed: 23 } },
   forest: { label: 'Under forest', defaults: { on: false, color: '#000000', amount: 45, size: 30, seed: 37 } },
-  snow: { label: 'Under snowflakes', defaults: { on: false, color: '#ffffff', amount: 35, size: 50, seed: 51 } },
+  snow: { label: 'Under snowflakes', defaults: { on: false, color: '#ffffff', amount: 18, size: 50, seed: 51 } },
 };
 export const LAYER_ORDER = ['stars', 'mountains', 'forest', 'snow'];
 
@@ -114,24 +114,63 @@ function pine(ctx, h) {
   }
 }
 
-/** A seamless ridgeline: y offset (0..1 of amplitude) at x, sharp-peaked, periodic over W. */
-function ridge(seed, peaks, W) {
-  const r = rng(seed);
-  const terms = [];
-  for (let k = 1; k <= 6; k++) {
-    const f = Math.max(1, Math.round((peaks * k) / 3));
-    terms.push({ f, a: 1 / Math.pow(k, 1.3), p: r() * Math.PI });
-  }
-  const norm = terms.reduce((s, t) => s + t.a, 0);
-  return (x) => {
-    let v = 0;
-    for (const t of terms) v += t.a * (1 - Math.abs(Math.sin((Math.PI * t.f * x) / W + t.p)));
-    return v / norm;
-  };
+/**
+ * Evenly spread positions with a little randomness (jittered grid), so shapes neither clump
+ * nor line up. Returns [{x, y}] within x in [0, W), y in [y0, y1].
+ */
+function scatter(r, count, W, y0, y1) {
+  const h = Math.max(1, y1 - y0);
+  const rows = Math.max(1, Math.round(Math.sqrt((count * h) / W)));
+  const cols = Math.max(1, Math.ceil(count / rows));
+  const cells = [];
+  for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) cells.push([i, j]);
+  // Drop surplus cells at random so the count is exact but the gaps aren't in one place.
+  while (cells.length > count) cells.splice(Math.floor(r() * cells.length), 1);
+  return cells.map(([i, j]) => ({
+    x: ((j + 0.15 + 0.7 * r() + (i % 2) * 0.5) / cols) * W % W,
+    y: y0 + ((i + 0.15 + 0.7 * r()) / rows) * h,
+  }));
+}
+
+/** Mix two #rrggbb colours (t = 0 → a, 1 → b). */
+function mix(a, b, t) {
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const ch = (p, sh) => (p >> sh) & 255;
+  const c = (sh) => Math.round(ch(pa, sh) * (1 - t) + ch(pb, sh) * t);
+  return `rgb(${c(16)},${c(8)},${c(0)})`;
 }
 
 /**
- * Draw the enabled layers onto ctx (canvas W×H).
+ * An angular, seamless mountain range: straight slopes between jittered peaks and valleys.
+ * Returns { points: [[x, y]...] covering x in [0, W] (inclusive), peaks: [[x, y]...] }.
+ */
+function range(seed, peaks, W, baseY, amp) {
+  const r = rng(seed);
+  const n = Math.max(2, Math.round(peaks));
+  const key = [];
+  for (let i = 0; i < n; i++) {
+    const px = ((i + 0.3 + 0.4 * r()) / n) * W;
+    key.push([px, baseY - amp * (0.55 + 0.45 * r()), true]);
+    const vx = ((i + 0.85 + 0.3 * r()) / n) * W;
+    key.push([vx, baseY - amp * (0.12 + 0.25 * r()), false]);
+  }
+  // Craggy shoulders: a midpoint on each slope, nudged up or down.
+  const pts = [];
+  for (let i = 0; i < key.length; i++) {
+    const a = key[i], b = key[(i + 1) % key.length];
+    const bx = b[0] + (i + 1 === key.length ? W : 0);
+    pts.push(a);
+    const t = 0.35 + 0.3 * r();
+    pts.push([a[0] + (bx - a[0]) * t, a[1] + (b[1] - a[1]) * t + amp * 0.08 * (r() - 0.5), false]);
+  }
+  // Wrap: shift copies so the outline covers 0..W seamlessly.
+  const all = [...pts.map(([x, y, p]) => [x - W, y, p]), ...pts, ...pts.map(([x, y, p]) => [x + W, y, p])];
+  return { points: all.filter(([x], i) => x >= -W * 0.5 && x <= W * 1.5), peaks: all.filter((q) => q[2]) };
+}
+
+/**
+ * Draw the enabled layers onto ctx (canvas W×H). Layers are opaque and drawn back to front
+ * (stars, mountains, forest, snow), so nearer scenery hides what's behind it.
  * @param stretchAt  y -> horizontal stretch that keeps shapes round on the sphere
  */
 export function drawScenery(ctx, layers, W, H, stretchAt) {
@@ -149,14 +188,11 @@ export function drawScenery(ctx, layers, W, H, stretchAt) {
       ctx.fillRect(0, 0, W, H);
     }
     const r = rng(s.seed);
-    ctx.fillStyle = s.color;
-    for (let i = 0; i < s.amount; i++) {
-      const x = r() * W, y = H * (0.05 + 0.8 * r());
-      const rad = s.size * (0.35 + 0.65 * Math.pow(r(), 2.2));
-      const rot = r() * 0.6 - 0.3;
+    for (const { x, y } of scatter(r, s.amount, W, H * 0.05, H * 0.8)) {
+      const rad = s.size * (0.45 + 0.55 * Math.pow(r(), 1.6));
       const sx = stretchAt(y);
       wrapped(ctx, W, x, rad * sx, (cx) => {
-        ctx.save(); ctx.translate(cx, y); ctx.scale(sx, 1); ctx.rotate(rot);
+        ctx.save(); ctx.translate(cx, y); ctx.scale(sx, 1);
         ctx.fillStyle = s.color; starburst(ctx, rad); ctx.restore();
       });
     }
@@ -165,19 +201,46 @@ export function drawScenery(ctx, layers, W, H, stretchAt) {
   if (L.mountains?.on) {
     const m = L.mountains;
     const amp = (m.size / 100) * H;
-    // Two ranges: a lighter far range peeking over a darker near one.
-    for (const [alpha, scale, seedOff, peaksMul] of [[0.55, 1, 0, 0.7], [1, 0.62, 99, 1]]) {
-      const f = ridge(m.seed + seedOff, Math.max(2, Math.round(m.amount * peaksMul)), W);
-      const base = H;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = m.color;
-      ctx.beginPath();
-      ctx.moveTo(0, base);
-      for (let x = 0; x <= W; x += 4) ctx.lineTo(x, base - amp * scale * (0.25 + 0.75 * f(x)));
-      ctx.lineTo(W, base);
-      ctx.closePath();
+    const baseY = H * 0.75; // raised a quarter of the height; solid below
+    const snow = '#f4f4f4';
+    // A lighter, taller far range behind a darker near one; both opaque.
+    const ranges = [
+      { seed: m.seed, peaks: m.amount * 0.7, scale: 1, color: mix(m.color, '#ffffff', 0.4) },
+      { seed: m.seed + 99, peaks: m.amount, scale: 0.65, color: m.color },
+    ];
+    for (const rg of ranges) {
+      const { points, peaks } = range(rg.seed, rg.peaks, W, baseY, amp * rg.scale);
+      const outline = () => {
+        ctx.beginPath();
+        ctx.moveTo(points[0][0], H);
+        for (const [x, y] of points) ctx.lineTo(x, y);
+        ctx.lineTo(points[points.length - 1][0], H);
+        ctx.closePath();
+      };
+      ctx.fillStyle = rg.color;
+      outline();
       ctx.fill();
+      // Snowcaps: the top of each peak, clipped to the mountain, with a jagged snowline.
+      ctx.save();
+      outline();
+      ctx.clip();
+      ctx.fillStyle = snow;
+      const rr = rng(rg.seed + 7);
+      for (const [px, py] of peaks) {
+        const depth = (baseY - py) * 0.3;
+        const half = depth * 2.2;
+        ctx.beginPath();
+        ctx.moveTo(px - half, py - 2);
+        ctx.lineTo(px + half, py - 2);
+        const steps = 6;
+        for (let k = steps; k >= 0; k--) {
+          const x = px - half + (2 * half * k) / steps;
+          const y = py + depth * (k % 2 ? 0.65 : 1) * (0.85 + 0.3 * rr()) * (1 - Math.abs(x - px) / (half * 1.6));
+          ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
@@ -195,9 +258,12 @@ export function drawScenery(ctx, layers, W, H, stretchAt) {
     ctx.lineTo(W, H);
     ctx.closePath();
     ctx.fill();
+    // Evenly spaced with jitter; taller trees drawn last (in front).
     const trees = [];
-    for (let i = 0; i < t.amount; i++) trees.push({ x: r() * W, h: treeH * (0.55 + 0.45 * r()) });
-    trees.sort((a, b) => a.h - b.h); // shorter (further) trees first
+    for (let i = 0; i < t.amount; i++) {
+      trees.push({ x: ((i + 0.2 + 0.6 * r()) / t.amount) * W, h: treeH * (0.6 + 0.4 * r()) });
+    }
+    trees.sort((a, b) => a.h - b.h);
     for (const tr of trees) {
       const y = wave(tr.x) + treeH * 0.04;
       const sx = stretchAt(y - tr.h / 2);
@@ -212,9 +278,8 @@ export function drawScenery(ctx, layers, W, H, stretchAt) {
     const r = rng(s.seed);
     ctx.fillStyle = s.color;
     ctx.strokeStyle = s.color;
-    for (let i = 0; i < s.amount; i++) {
-      const x = r() * W, y = H * (0.04 + 0.96 * r());
-      const rad = s.size * (0.3 + 0.7 * r()) * 0.6;
+    for (const { x, y } of scatter(r, s.amount, W, H * 0.04, H)) {
+      const rad = s.size * (0.6 + 0.4 * r()) * 1.8; // 3× the original size
       const rot = r() * Math.PI;
       const sx = stretchAt(y);
       wrapped(ctx, W, x, rad * sx, (cx) => {
