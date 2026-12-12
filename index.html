@@ -62,7 +62,7 @@
         <div class="row">
           <label class="check" title="Repeat the image left/right so it covers the whole sphere when shifted"><input autocomplete="off" type="checkbox" id="bgWrap" checked> Repeat around sphere</label>
         </div>
-        <p class="hint">Drag empty space on the design to shift the background; scroll there to zoom it.</p>
+        <p class="hint">Drag empty space on the design to shift the background; scroll or pinch there to zoom it.</p>
         <p class="hint">Border lines: drag the orange <b>cut</b> lines to set where the image stops (solid background colour beyond them), and the green <b>fade</b> lines to set where it starts fading into the colour. Grab a line by its tab at either edge.</p>
         <div class="row">
           <button id="bgReset" class="small">Reset position</button>
@@ -117,7 +117,7 @@
         <div class="design-wrap">
           <canvas id="designCanvas"></canvas>
         </div>
-        <p class="hint">The image wraps once around the sphere: the dashed vertical line faces front, the left and right edges meet at the back. The canvas covers only the printed lithophane: its top and bottom edges are where the image meets an opening or the String Light's cap. Grey bands are solid collars. Drag to move, drag the square to resize, drag the round handle to rotate (Shift snaps), mouse wheel to scale, Delete to remove.</p>
+        <p class="hint">The image wraps once around the sphere: the dashed vertical line faces front, the left and right edges meet at the back. The canvas covers only the printed lithophane: its top and bottom edges are where the image meets an opening or the String Light's cap. Grey bands are solid collars. Drag to move, drag the square to resize, drag the round handle to rotate (Shift snaps), mouse wheel to scale, Delete to remove. On a touch screen, pinch a circle or text to resize and twist it, or pinch empty space to zoom the background.</p>
 
         <div id="selectionPanel" class="selection" hidden>
           <h3 id="selTitle">Selected</h3>
@@ -230,7 +230,7 @@
   <div id="cutter" class="modal" hidden tabindex="-1">
     <div class="modal-box">
       <h2>Cut a circle</h2>
-      <p class="hint">Drag inside the circle to move it, drag its edge (or scroll) to resize, click elsewhere to re-centre.</p>
+      <p class="hint">Drag inside the circle to move it, drag its edge (or scroll, or pinch) to resize, click elsewhere to re-centre.</p>
       <div class="cutter-body">
         <div class="cut-stage"><canvas id="cutCanvas"></canvas></div>
         <div class="cut-side">
