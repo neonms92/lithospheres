@@ -174,10 +174,22 @@ export class SpherePreview {
     this._resize();
     const loop = () => {
       this.controls.update();
+      this._placeGlow();
       this.renderer.render(this.scene, this.camera);
       this._frame = requestAnimationFrame(loop);
     };
     loop();
+  }
+
+  /** Keep the halo well behind the sphere (as seen from the camera), so it never shows inside it. */
+  _placeGlow() {
+    const R = this._R || 40;
+    const target = this.controls.target;
+    const toCam = this.camera.position.clone().sub(target);
+    const dist = toCam.length() || 1;
+    const back = R * 2.5;
+    this.glow.position.copy(target).addScaledVector(toCam, -back / dist);
+    this.glow.scale.setScalar(R * 4.5 * ((dist + back) / dist));
   }
 
   _makeGlowTexture() {
@@ -231,12 +243,12 @@ export class SpherePreview {
 
   setParams(p) {
     const g = deriveGeometry(p);
+    this._R = g.R;
     const key = [g.R, g.theta0, g.theta1].join(',');
     if (key !== this._geomKey) {
       this._geomKey = key;
       this.mesh.geometry.dispose();
       this.mesh.geometry = this._buildGeometry(g);
-      this.glow.scale.setScalar(g.R * 4.5);
       // Keep the sphere framed when the diameter changes a lot.
       const want = g.R * 5.2;
       const cur = this.camera.position.length();
@@ -266,7 +278,7 @@ export class SpherePreview {
 
   /** Back to the default framing (also undoes zoom and pan). */
   resetCamera() {
-    const R = this._framedR || 40;
+    const R = this._R || 40;
     const dir = new THREE.Vector3(0, 0.115, 1).normalize();
     this.controls.target.set(0, this.model === 'stringlight' ? R * 0.1 : 0, 0);
     this.camera.position.copy(dir.multiplyScalar(R * 5.2)).add(this.controls.target);
