@@ -160,8 +160,3 @@ legend { color: var(--muted); font-size: 12px; }
   .cut-side > label, .cut-side > .row { grid-column: 1 / -1; }
   .cut-side .row button { flex: 1 1 auto; }
 }
-/* On touch screens a one-finger vertical swipe over the 3D preview scrolls the page;
-   sideways drags still turn the model and pinch zooms it. */
-@media (max-width: 700px) and (pointer: coarse) {
-  .preview3d canvas { touch-action: pan-y !important; }
-}

@@ -122,6 +122,10 @@ export function deriveGeometry(p) {
   return {
     model, R, Ri, tMin, tMax, neck,
     theta0, theta1,
+    // The design canvas always spans the whole sphere, pole to pole, for every preset, so a design
+    // sits in the same place (and its round-on-sphere stretch is right) whichever model prints it.
+    // Parts the model doesn't print as lithophane (openings, the String Light cap) are just unused.
+    vTheta0: 0, vTheta1: Math.PI,
     theta0Inner: top.inner,
     theta1Inner: Math.PI - bottom.inner,
     topProfile: top.profile || null,
@@ -134,9 +138,10 @@ export function deriveGeometry(p) {
   };
 }
 
-/** Design-canvas v (0 = top edge, 1 = bottom edge) for a polar angle on the sphere. */
+/** Design-canvas v (0 = top edge = north pole, 1 = bottom edge = south pole) for a polar angle. */
 export function vOfTheta(g, theta) {
-  return Math.min(Math.max((theta - g.theta0) / Math.max(g.theta1 - g.theta0, 1e-6), 0), 1);
+  const a = g.vTheta0 ?? 0, b = g.vTheta1 ?? Math.PI;
+  return Math.min(Math.max((theta - a) / (b - a), 0), 1);
 }
 
 /**
