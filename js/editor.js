@@ -1,4 +1,5 @@
 // The 2D design ("lithophane source") editor.
+import { drawScenery, defaultLayers } from './scenery.js';
 // The source is an equirectangular image (2:1) that wraps once around the sphere.
 
 export const SRC_W = 2048;
@@ -26,6 +27,7 @@ export class Designer extends EventTarget {
     // Background borders, as fractions of the height, top to bottom:
     // solid colour above cutTop, image fades in until fadeTop, fades out from fadeBottom, solid below cutBottom.
     this.bands = { ...DEFAULT_BANDS };
+    this.layers = defaultLayers(); // procedural scenery layers, drawn over the background
     this.items = [];
     this.selectedId = null;
     this.roundOnSphere = true;
@@ -186,6 +188,7 @@ export class Designer extends EventTarget {
       }
       ctx.drawImage(this._bgLayer, 0, 0);
     }
+    drawScenery(ctx, this.layers, SRC_W, SRC_H, (y) => this.stretchAt(y));
     for (const it of this.items) this._drawItem(ctx, it);
     ctx.restore();
   }
