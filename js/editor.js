@@ -9,6 +9,9 @@ export const newId = () => nextId++;
 export const bumpId = (n) => { nextId = Math.max(nextId, n + 1); };
 
 const HANDLE = 14; // handle size in display px
+export const DEFAULT_BANDS = { cutTop: 0, fadeTop: 0, fadeBottom: 1, cutBottom: 1 };
+export const BAND_KEYS = ['cutTop', 'fadeTop', 'fadeBottom', 'cutBottom'];
+const BAND_TAB = 46; // width of the grab tab at each end of a band line, css px
 
 export class Designer extends EventTarget {
   constructor(displayCanvas) {
@@ -19,7 +22,10 @@ export class Designer extends EventTarget {
     this.source.height = SRC_H;
     this.sctx = this.source.getContext('2d', { willReadFrequently: true });
 
-    this.bg = { color: '#ffffff', image: null, src: null, libId: null, fit: 'cover' };
+    this.bg = { color: '#ffffff', image: null, src: null, libId: null, fit: 'cover', offsetX: 0, offsetY: 0, zoom: 1, wrap: true };
+    // Background borders, as fractions of the height, top to bottom:
+    // solid colour above cutTop, image fades in until fadeTop, fades out from fadeBottom, solid below cutBottom.
+    this.bands = { ...DEFAULT_BANDS };
     this.items = [];
     this.selectedId = null;
     this.roundOnSphere = true;
@@ -144,18 +150,68 @@ export class Designer extends EventTarget {
     ctx.fillStyle = this.bg.color;
     ctx.fillRect(0, 0, SRC_W, SRC_H);
     if (this.bg.image) {
-      const img = this.bg.image;
-      const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
-      if (this.bg.fit === 'stretch') {
-        ctx.drawImage(img, 0, 0, SRC_W, SRC_H);
-      } else {
-        const s = this.bg.fit === 'contain' ? Math.min(SRC_W / iw, SRC_H / ih) : Math.max(SRC_W / iw, SRC_H / ih);
-        const w = iw * s, h = ih * s;
-        ctx.drawImage(img, (SRC_W - w) / 2, (SRC_H - h) / 2, w, h);
+      if (!this._bgLayer) {
+        this._bgLayer = document.createElement('canvas');
+        this._bgLayer.width = SRC_W;
+        this._bgLayer.height = SRC_H;
       }
+      const lctx = this._bgLayer.getContext('2d');
+      lctx.globalCompositeOperation = 'source-over';
+      lctx.clearRect(0, 0, SRC_W, SRC_H);
+      const { x, y, w, h } = this.bgRect();
+      // Optionally repeat horizontally so a shifted background still wraps all the way round.
+      const reps = this.bg.wrap ? Math.ceil(SRC_W / w) + 1 : 0;
+      for (let k = -reps; k <= reps; k++) {
+        const dx = x + k * w;
+        if (dx + w < 0 || dx > SRC_W) continue;
+        lctx.drawImage(this.bg.image, dx, y, w, h);
+      }
+      // Fade the image into the background colour at the top and bottom borders.
+      const b = this.bands;
+      if (b.cutTop > 0 || b.fadeTop > 0 || b.fadeBottom < 1 || b.cutBottom < 1) {
+        const g = lctx.createLinearGradient(0, 0, 0, SRC_H);
+        g.addColorStop(0, 'rgba(0,0,0,0)');
+        g.addColorStop(b.cutTop, 'rgba(0,0,0,0)');
+        g.addColorStop(b.fadeTop, 'rgba(0,0,0,1)');
+        g.addColorStop(b.fadeBottom, 'rgba(0,0,0,1)');
+        g.addColorStop(b.cutBottom, 'rgba(0,0,0,0)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        lctx.globalCompositeOperation = 'destination-in';
+        lctx.fillStyle = g;
+        lctx.fillRect(0, 0, SRC_W, SRC_H);
+        lctx.globalCompositeOperation = 'source-over';
+      }
+      ctx.drawImage(this._bgLayer, 0, 0);
     }
     for (const it of this.items) this._drawItem(ctx, it);
     ctx.restore();
+  }
+
+  /** Where the background image is drawn (source px), after fit, zoom and shift. */
+  bgRect() {
+    const img = this.bg.image;
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    let w, h;
+    if (this.bg.fit === 'stretch') { w = SRC_W; h = SRC_H; }
+    else {
+      const s = this.bg.fit === 'contain' ? Math.min(SRC_W / iw, SRC_H / ih) : Math.max(SRC_W / iw, SRC_H / ih);
+      w = iw * s; h = ih * s;
+    }
+    const z = this.bg.zoom || 1;
+    w *= z; h *= z;
+    return { x: SRC_W / 2 + (this.bg.offsetX || 0) - w / 2, y: SRC_H / 2 + (this.bg.offsetY || 0) - h / 2, w, h };
+  }
+
+  /** Zoom the background about a source-space point, keeping that point fixed. */
+  zoomBackground(factor, px = SRC_W / 2, py = SRC_H / 2) {
+    const z0 = this.bg.zoom || 1;
+    const z1 = Math.min(Math.max(z0 * factor, 0.1), 10);
+    const cx = SRC_W / 2 + this.bg.offsetX, cy = SRC_H / 2 + this.bg.offsetY;
+    this.bg.offsetX = px - (px - cx) * (z1 / z0) - SRC_W / 2;
+    this.bg.offsetY = py - (py - cy) * (z1 / z0) - SRC_H / 2;
+    this.bg.zoom = z1;
+    this.changed();
+    this.dispatchEvent(new Event('bgedit'));
   }
 
   _drawItem(ctx, it) {
@@ -244,6 +300,30 @@ export class Designer extends EventTarget {
     ctx.stroke();
     ctx.setLineDash([]);
 
+    // Background border lines (only meaningful with a background image).
+    if (this.bg.image) {
+      const tab = BAND_TAB / k / dpr;
+      ctx.font = `${11 / k / dpr}px system-ui, sans-serif`;
+      ctx.textBaseline = 'middle';
+      for (const key of BAND_KEYS) {
+        const y = Math.min(Math.max(this.bands[key] * SRC_H, 1 / k), SRC_H - 1 / k);
+        const cut = key.startsWith('cut');
+        ctx.strokeStyle = cut ? '#ffb65c' : '#7ee08a';
+        ctx.lineWidth = 2 / k;
+        ctx.setLineDash(cut ? [] : [6 / k, 4 / k]);
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(SRC_W, y); ctx.stroke();
+        ctx.setLineDash([]);
+        const th = 16 / k / dpr;
+        const ty = Math.min(Math.max(y - th / 2, 0), SRC_H - th);
+        for (const tx of [0, SRC_W - tab]) {
+          ctx.fillStyle = cut ? '#ffb65c' : '#7ee08a';
+          ctx.fillRect(tx, ty, tab, th);
+          ctx.fillStyle = '#111';
+          ctx.fillText(cut ? 'cut' : 'fade', tx + 6 / k / dpr, ty + th / 2);
+        }
+      }
+    }
+
     // Selection outline + handles.
     const it = this.selected;
     if (it) {
@@ -288,13 +368,54 @@ export class Designer extends EventTarget {
     return null;
   }
 
+  /** Which background border line is under the pointer, if any. onTabOnly: only the end tabs count. */
+  _bandAt(px, py, onTabOnly) {
+    if (!this.bg.image) return null;
+    const k = this.display.getBoundingClientRect().width / SRC_W;
+    const tol = 8 / k;
+    const tab = BAND_TAB / k;
+    if (onTabOnly && px > tab && px < SRC_W - tab) return null;
+    let best = null, bestD = Infinity;
+    for (const key of BAND_KEYS) {
+      const y = Math.min(Math.max(this.bands[key] * SRC_H, 0), SRC_H);
+      const d = Math.abs(py - y);
+      // Prefer the inner line when lines overlap at the edges, so they can always be pulled apart.
+      if (d < tol && (d < bestD || (d === bestD && (key === 'fadeTop' || key === 'fadeBottom')))) { best = key; bestD = d; }
+    }
+    return best;
+  }
+
+  setBand(key, frac) {
+    const i = BAND_KEYS.indexOf(key);
+    const lo = i > 0 ? this.bands[BAND_KEYS[i - 1]] : 0;
+    const hi = i < 3 ? this.bands[BAND_KEYS[i + 1]] : 1;
+    this.bands[key] = Math.min(Math.max(frac, lo), hi);
+    this.changed();
+    this.dispatchEvent(new Event('bgedit'));
+  }
+
   _bindPointer() {
     const c = this.display;
     c.addEventListener('pointerdown', (e) => {
       const [px, py] = this._toSourcePoint(e);
       const handle = this._handleAt(px, py);
+      const band = handle ? null : this._bandAt(px, py, true) || (!this.hitTest(px, py) && this._bandAt(px, py, false));
+      if (band) {
+        c.setPointerCapture(e.pointerId);
+        this._drag = { mode: 'band', key: band };
+        return;
+      }
       const it = handle ? this.selected : this.hitTest(px, py);
-      if (!it) { this.select(null); return; }
+      if (!it) {
+        this.select(null);
+        if (this.bg.image) {
+          // Dragging empty space shifts the background image.
+          c.setPointerCapture(e.pointerId);
+          this._drag = { mode: 'pan', startX: px, startY: py, ox: this.bg.offsetX, oy: this.bg.offsetY };
+          c.style.cursor = 'grabbing';
+        }
+        return;
+      }
       if (it.id !== this.selectedId) this.select(it.id);
       c.setPointerCapture(e.pointerId);
       const [lx, ly] = this.toLocal(it, px, py);
@@ -308,7 +429,22 @@ export class Designer extends EventTarget {
       const d = this._drag;
       if (!d) {
         const h = this._handleAt(px, py);
-        c.style.cursor = h === 'scale' ? 'nwse-resize' : h === 'rotate' ? 'grab' : this.hitTest(px, py) ? 'move' : 'default';
+        if (!h && (this._bandAt(px, py, true) || (!this.hitTest(px, py) && this._bandAt(px, py, false)))) {
+          c.style.cursor = 'ns-resize';
+          return;
+        }
+        c.style.cursor = h === 'scale' ? 'nwse-resize' : h === 'rotate' ? 'grab' : this.hitTest(px, py) ? 'move' : this.bg.image ? 'grab' : 'default';
+        return;
+      }
+      if (d.mode === 'band') {
+        this.setBand(d.key, py / SRC_H);
+        return;
+      }
+      if (d.mode === 'pan') {
+        this.bg.offsetX = d.ox + (px - d.startX);
+        this.bg.offsetY = d.oy + (py - d.startY);
+        this.changed();
+        this.dispatchEvent(new Event('bgedit'));
         return;
       }
       const it = d.item;
@@ -336,9 +472,15 @@ export class Designer extends EventTarget {
     c.addEventListener('pointercancel', end);
     c.addEventListener('wheel', (e) => {
       const it = this.selected;
-      if (!it) return;
       const [px, py] = this._toSourcePoint(e);
-      if (this.hitTest(px, py) !== it) return;
+      if (!it || this.hitTest(px, py) !== it) {
+        // Scrolling over empty space zooms the background image around the pointer.
+        if (this.bg.image && !this.hitTest(px, py)) {
+          e.preventDefault();
+          this.zoomBackground(Math.exp(-e.deltaY * 0.001), px, py);
+        }
+        return;
+      }
       e.preventDefault();
       it.size = Math.max(8, Math.min(it.size * Math.exp(-e.deltaY * 0.001), SRC_H * 2));
       this.changed();

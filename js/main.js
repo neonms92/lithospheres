@@ -1,4 +1,4 @@
-import { Designer, SRC_W, SRC_H, newId, bumpId } from './editor.js';
+import { Designer, SRC_W, SRC_H, newId, bumpId, DEFAULT_BANDS, BAND_KEYS } from './editor.js';
 import { CircleCutter, renderCircle } from './cutter.js';
 import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { SpherePreview } from './preview.js';
@@ -45,7 +45,7 @@ function applyParams() {
   if (p.tMin >= p.tMax) warn.push('Min thickness should be less than max thickness.');
   if (p.tMin < 0.6) warn.push('Walls under 0.6 mm may print poorly.');
   $('stlStatus').textContent = warn.join(' ');
-  scheduleAutosave();
+  markDirty();
 }
 
 for (const id of Object.values(paramIds)) {
@@ -59,7 +59,7 @@ $('autoRotate').addEventListener('change', (e) => preview.setAutoRotate(e.target
 designer.addEventListener('change', () => {
   preview.updateTexture();
   renderLayers();
-  scheduleAutosave();
+  markDirty();
 });
 designer.addEventListener('selection', () => { renderLayers(); renderSelection(); });
 designer.addEventListener('itemedit', () => syncSelectionInputs());
@@ -97,19 +97,38 @@ async function normaliseUpload(file) {
   return { img: await loadImage(src), src };
 }
 
-$('imageUpload').addEventListener('change', async (e) => {
-  for (const file of e.target.files) {
+async function addFilesToLibrary(files) {
+  let added = 0;
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) continue;
     try {
       const { img, src } = await normaliseUpload(file);
-      const id = newId();
-      library.push({ id, name: file.name, img, src });
+      library.push({ id: newId(), name: file.name || 'Pasted image', img, src });
+      added++;
     } catch (err) {
-      alertMsg(`Couldn't read ${file.name}.`);
+      alertMsg(`Couldn't read ${file.name || 'the pasted image'}.`);
     }
   }
+  if (added) { renderLibrary(); markDirty(); }
+  return added;
+}
+
+$('imageUpload').addEventListener('change', async (e) => {
+  await addFilesToLibrary([...e.target.files]);
   e.target.value = '';
-  renderLibrary();
-  scheduleAutosave();
+});
+
+// Paste images from the clipboard straight into the library.
+document.addEventListener('paste', async (e) => {
+  const files = [...(e.clipboardData?.items || [])]
+    .filter((i) => i.kind === 'file' && i.type.startsWith('image/'))
+    .map((i) => i.getAsFile())
+    .filter(Boolean);
+  if (!files.length) return; // let normal text pasting work
+  e.preventDefault();
+  const n = await addFilesToLibrary(files.map((f, k) => (f.name && f.name !== 'image.png' ? f
+    : new File([f], `Pasted image ${new Date().toLocaleTimeString()}${files.length > 1 ? ` (${k + 1})` : ''}`, { type: f.type }))));
+  if (n) alertMsg(`Pasted ${n} image${n > 1 ? 's' : ''} into the library.`);
 });
 
 function renderLibrary() {
@@ -132,7 +151,7 @@ function renderLibrary() {
     bg.onclick = () => {
       designer.bg.image = entry.img;
       designer.bg.libId = entry.id;
-      designer.changed();
+      resetBgPosition();
     };
     const del = document.createElement('button');
     del.className = 'del';
@@ -142,7 +161,7 @@ function renderLibrary() {
       library = library.filter((x) => x !== entry);
       if (designer.bg.libId === entry.id) { designer.bg.image = null; designer.bg.libId = null; designer.changed(); }
       renderLibrary();
-      scheduleAutosave();
+      markDirty();
     };
     im.onclick = () => cutCircleFrom(entry);
     acts.append(cut, bg);
@@ -164,6 +183,16 @@ async function cutCircleFrom(entry) {
 $('bgColor').addEventListener('input', (e) => { designer.bg.color = e.target.value; designer.changed(); });
 $('bgFit').addEventListener('change', (e) => { designer.bg.fit = e.target.value; designer.changed(); });
 $('bgClear').addEventListener('click', () => { designer.bg.image = null; designer.bg.libId = null; designer.changed(); });
+$('bgZoom').addEventListener('input', (e) => designer.zoomBackground(+e.target.value / (designer.bg.zoom || 1)));
+$('bgWrap').addEventListener('change', (e) => { designer.bg.wrap = e.target.checked; designer.changed(); });
+$('bgReset').addEventListener('click', () => resetBgPosition());
+$('bgBandsReset').addEventListener('click', () => { designer.bands = { ...DEFAULT_BANDS }; designer.changed(); });
+designer.addEventListener('bgedit', () => { $('bgZoom').value = designer.bg.zoom; });
+function resetBgPosition() {
+  Object.assign(designer.bg, { offsetX: 0, offsetY: 0, zoom: 1 });
+  $('bgZoom').value = 1;
+  designer.changed();
+}
 
 // ---------------------------------------------------------------- text tool
 const fontSelect = $('fontSelect');
@@ -382,7 +411,11 @@ function serialise() {
     app: 'lithospheres', version: 1,
     params: readParams(),
     roundOnSphere: designer.roundOnSphere,
-    bg: { color: designer.bg.color, fit: designer.bg.fit, libId: designer.bg.libId },
+    bg: {
+      color: designer.bg.color, fit: designer.bg.fit, libId: designer.bg.libId,
+      offsetX: designer.bg.offsetX, offsetY: designer.bg.offsetY, zoom: designer.bg.zoom, wrap: designer.bg.wrap,
+      bands: { ...designer.bands },
+    },
     library: library.map(({ id, name, src }) => ({ id, name, src })),
     items: designer.items.map((it) => {
       const { canvas, ...rest } = it;
@@ -406,6 +439,14 @@ async function deserialise(data) {
   designer.bg.color = data.bg?.color || '#ffffff';
   designer.bg.fit = data.bg?.fit || 'cover';
   designer.bg.libId = data.bg?.libId ?? null;
+  designer.bg.offsetX = data.bg?.offsetX || 0;
+  designer.bg.offsetY = data.bg?.offsetY || 0;
+  designer.bg.zoom = data.bg?.zoom || 1;
+  designer.bg.wrap = data.bg?.wrap !== false;
+  designer.bands = { ...DEFAULT_BANDS };
+  if (data.bg?.bands) for (const k of BAND_KEYS) if (typeof data.bg.bands[k] === 'number') designer.bands[k] = data.bg.bands[k];
+  $('bgZoom').value = designer.bg.zoom;
+  $('bgWrap').checked = designer.bg.wrap;
   designer.bg.image = library.find((l) => l.id === designer.bg.libId)?.img || null;
   $('bgColor').value = designer.bg.color;
   $('bgFit').value = designer.bg.fit;
@@ -439,6 +480,8 @@ async function deserialise(data) {
 
 $('btnSaveProject').addEventListener('click', () => {
   download(new Blob([JSON.stringify(serialise())], { type: 'application/json' }), 'lithosphere-project.json');
+  unsaved = false;
+  writeAutosave();
 });
 $('btnOpenProject').addEventListener('click', () => $('projectFile').click());
 $('projectFile').addEventListener('change', async (e) => {
@@ -446,33 +489,61 @@ $('projectFile').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!f) return;
   busy('Opening project…');
-  try { await deserialise(JSON.parse(await f.text())); }
+  try {
+    if (unsaved && !confirm('Opening a project replaces your current design, which has unsaved changes. Continue?')) return;
+    restoring = true;
+    await deserialise(JSON.parse(await f.text()));
+    restoring = false;
+    unsaved = false;
+    writeAutosave();
+  }
   catch (err) { alertMsg(`Couldn't open project: ${err.message}`); }
-  finally { busy(null); }
+  finally { restoring = false; busy(null); }
 });
 
 // Autosave to this browser so a refresh doesn't lose work (silently skipped if storage is full).
+// `unsaved` tracks changes since the project was last saved to a file, and survives reloads.
 let saveTimer = null;
 let restoring = true;
+let unsaved = false;
+
+function markDirty() {
+  if (restoring) return;
+  unsaved = true;
+  scheduleAutosave();
+}
+
+function writeAutosave() {
+  try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ ...serialise(), unsaved })); }
+  catch { /* quota exceeded: project too large for autosave; use Save project */ }
+}
+
 function scheduleAutosave() {
   if (restoring) return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(serialise())); }
-    catch { /* quota exceeded: project too large for autosave; use Save project */ }
-  }, 800);
+  saveTimer = setTimeout(writeAutosave, 800);
 }
+
+window.addEventListener('beforeunload', (e) => {
+  if (!unsaved) return;
+  e.preventDefault();
+  e.returnValue = ''; // browsers show their own "Leave site?" wording
+});
 
 // ---------------------------------------------------------------- start
 (async () => {
   try {
     const saved = localStorage.getItem(AUTOSAVE_KEY);
-    if (saved) await deserialise(JSON.parse(saved));
+    if (saved) {
+      const data = JSON.parse(saved);
+      await deserialise(data);
+      unsaved = !!data.unsaved;
+    }
   } catch (err) {
     console.warn('Autosave restore failed', err);
   }
-  restoring = false;
   applyParams();
   designer.changed();
   renderLayers();
+  restoring = false;
 })();
