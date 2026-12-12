@@ -21,11 +21,12 @@
   <header class="topbar">
     <h1>Lithospheres <span>lithophane sphere designer</span></h1>
     <div class="actions">
+      <button id="btnNewProject" title="Start over with an empty design and default settings">New project</button>
       <button id="btnOpenProject" title="Open a saved .json project">Open project</button>
       <button id="btnSaveProject" title="Save everything to a .json file">Save project</button>
       <button id="btnExportPng" title="Download the flat design as a PNG">Download design PNG</button>
       <button id="btnExportStl" class="primary" title="Generate a printable STL">Export STL</button>
-      <input type="file" id="projectFile" accept=".json,application/json" hidden>
+      <input autocomplete="off" type="file" id="projectFile" accept=".json,application/json" hidden>
     </div>
   </header>
 
@@ -35,7 +36,7 @@
       <section>
         <h2>Images</h2>
         <label class="file-btn">
-          <input type="file" id="imageUpload" accept="image/*" multiple hidden>
+          <input autocomplete="off" type="file" id="imageUpload" accept="image/*" multiple hidden>
           <span>Upload images…</span>
         </label>
         <p class="hint">Or paste an image anywhere on the page (Ctrl/Cmd+V). Click a thumbnail to cut a circle from it, or use it as the background.</p>
@@ -45,18 +46,18 @@
       <section>
         <h2>Background</h2>
         <div class="row">
-          <label>Color <input type="color" id="bgColor" value="#ffffff"></label>
+          <label>Color <input autocomplete="off" type="color" id="bgColor" value="#ffffff"></label>
           <label>Fit
-            <select id="bgFit">
+            <select autocomplete="off" id="bgFit">
               <option value="cover">Cover</option>
               <option value="contain">Contain</option>
               <option value="stretch">Stretch</option>
             </select>
           </label>
         </div>
-        <label>Zoom <input type="range" id="bgZoom" min="0.1" max="5" step="0.01" value="1"></label>
+        <label>Zoom <input autocomplete="off" type="range" id="bgZoom" min="0.1" max="5" step="0.01" value="1"></label>
         <div class="row">
-          <label class="check" title="Repeat the image left/right so it covers the whole sphere when shifted"><input type="checkbox" id="bgWrap" checked> Repeat around sphere</label>
+          <label class="check" title="Repeat the image left/right so it covers the whole sphere when shifted"><input autocomplete="off" type="checkbox" id="bgWrap" checked> Repeat around sphere</label>
         </div>
         <p class="hint">Drag empty space on the design to shift the background; scroll there to zoom it.</p>
         <p class="hint">Border lines: drag the orange <b>cut</b> lines to set where the image stops (solid background colour beyond them), and the green <b>fade</b> lines to set where it starts fading into the colour. Grab a line by its tab at either edge.</p>
@@ -69,25 +70,25 @@
 
       <section>
         <h2>Text</h2>
-        <textarea id="textInput" rows="2" placeholder="Type your text">Happy Birthday</textarea>
+        <textarea autocomplete="off" id="textInput" rows="2" placeholder="Type your text">Happy Birthday</textarea>
         <label>Google font
-          <select id="fontSelect"></select>
+          <select autocomplete="off" id="fontSelect"></select>
         </label>
         <label>…or any Google Fonts family name
-          <input type="text" id="fontCustom" placeholder="e.g. Josefin Sans" list="fontNames">
+          <input autocomplete="off" type="text" id="fontCustom" placeholder="e.g. Josefin Sans" list="fontNames">
         </label>
         <datalist id="fontNames"></datalist>
         <div class="row">
-          <label>Size <input type="number" id="textSize" value="120" min="8" max="1000"></label>
-          <label>Color <input type="color" id="textColor" value="#000000"></label>
+          <label>Size <input autocomplete="off" type="number" id="textSize" value="120" min="8" max="1000"></label>
+          <label>Color <input autocomplete="off" type="color" id="textColor" value="#000000"></label>
         </div>
         <div class="row">
-          <label class="check"><input type="checkbox" id="textBold"> Bold</label>
-          <label class="check"><input type="checkbox" id="textItalic"> Italic</label>
+          <label class="check"><input autocomplete="off" type="checkbox" id="textBold"> Bold</label>
+          <label class="check"><input autocomplete="off" type="checkbox" id="textItalic"> Italic</label>
         </div>
         <div class="row">
-          <label>Outline <input type="number" id="textStroke" value="0" min="0" max="40"></label>
-          <label>Outline color <input type="color" id="textStrokeColor" value="#ffffff"></label>
+          <label>Outline <input autocomplete="off" type="number" id="textStroke" value="0" min="0" max="40"></label>
+          <label>Outline color <input autocomplete="off" type="color" id="textStrokeColor" value="#ffffff"></label>
         </div>
         <button id="btnAddText" class="primary">Add text</button>
         <p id="fontStatus" class="hint"></p>
@@ -100,8 +101,8 @@
         <div class="pane-head">
           <h2>Lithophane source</h2>
           <div class="row tight">
-            <label class="check" title="Stretch items horizontally by latitude so they look round on the sphere"><input type="checkbox" id="roundOnSphere" checked> Keep shapes round on sphere</label>
-            <label class="check" title="Show what the printer sees"><input type="checkbox" id="grayscale"> Grayscale</label>
+            <label class="check" title="Stretch items horizontally by latitude so they look round on the sphere"><input autocomplete="off" type="checkbox" id="roundOnSphere" checked> Keep shapes round on sphere</label>
+            <label class="check" title="Show what the printer sees"><input autocomplete="off" type="checkbox" id="grayscale"> Grayscale</label>
           </div>
         </div>
         <div class="design-wrap">
@@ -112,18 +113,18 @@
         <div id="selectionPanel" class="selection" hidden>
           <h3 id="selTitle">Selected</h3>
           <div class="row">
-            <label>Size <input type="range" id="selSize" min="16" max="2048"></label>
-            <label>Rotation <input type="range" id="selRot" min="-180" max="180"></label>
-            <label>Opacity <input type="range" id="selOpacity" min="0" max="1" step="0.01"></label>
+            <label>Size <input autocomplete="off" type="range" id="selSize" min="16" max="2048"></label>
+            <label>Rotation <input autocomplete="off" type="range" id="selRot" min="-180" max="180"></label>
+            <label>Opacity <input autocomplete="off" type="range" id="selOpacity" min="0" max="1" step="0.01"></label>
           </div>
           <div id="selTextFields" class="row" hidden>
-            <textarea id="selText" rows="2"></textarea>
-            <label>Font <input type="text" id="selFont" list="fontNames"></label>
-            <label>Color <input type="color" id="selColor"></label>
-            <label>Outline <input type="number" id="selStroke" min="0" max="40"></label>
-            <label>Outline color <input type="color" id="selStrokeColor"></label>
-            <label class="check"><input type="checkbox" id="selBold"> Bold</label>
-            <label class="check"><input type="checkbox" id="selItalic"> Italic</label>
+            <textarea autocomplete="off" id="selText" rows="2"></textarea>
+            <label>Font <input autocomplete="off" type="text" id="selFont" list="fontNames"></label>
+            <label>Color <input autocomplete="off" type="color" id="selColor"></label>
+            <label>Outline <input autocomplete="off" type="number" id="selStroke" min="0" max="40"></label>
+            <label>Outline color <input autocomplete="off" type="color" id="selStrokeColor"></label>
+            <label class="check"><input autocomplete="off" type="checkbox" id="selBold"> Bold</label>
+            <label class="check"><input autocomplete="off" type="checkbox" id="selItalic"> Italic</label>
           </div>
           <div class="row">
             <button id="selRecut" class="small">Re-cut circle…</button>
@@ -144,13 +145,14 @@
         <div class="pane-head">
           <h2>Backlit preview</h2>
           <div class="row tight">
-            <select id="viewMode" title="Preview view">
+            <select autocomplete="off" id="viewMode" title="Preview view">
               <option value="backlit">Backlit</option>
               <option value="model">Model</option>
               <option value="section">Cut-away</option>
             </select>
-            <label class="check"><input type="checkbox" id="lightOn" checked> Light on</label>
-            <label class="check"><input type="checkbox" id="autoRotate" checked> Spin</label>
+            <label class="check" id="lightOnLabel"><input autocomplete="off" type="checkbox" id="lightOn" checked> Light on</label>
+            <label class="check"><input autocomplete="off" type="checkbox" id="autoRotate" checked> Spin</label>
+            <button id="btnResetCamera" class="small" title="Put the camera back to the default view">Reset camera</button>
           </div>
         </div>
         <div id="preview3d" class="preview3d"></div>
@@ -158,40 +160,40 @@
         <div class="params">
           <h3>Model</h3>
           <label>Preset
-            <select id="pModel">
+            <select autocomplete="off" id="pModel">
               <option value="tealight">Tealight</option>
               <option value="stringlight">String Light ornament</option>
             </select>
           </label>
           <p id="modelDesc" class="hint"></p>
           <div class="grid" id="tealightFields">
-            <label>Tealight Ø <input type="number" id="pTealightDia" value="38" min="10" max="120" step="0.5" title="Standard tealights are 38 mm; some LED ones are 39–40 mm"></label>
-            <label>Clearance per side <input type="number" id="pTealightClear" value="1.0" min="0" max="5" step="0.1"></label>
-            <label>Top opening Ø <input type="number" id="pTop" value="0" min="0" max="400" step="1"></label>
+            <label>Tealight Ø <input autocomplete="off" type="number" id="pTealightDia" value="38" min="10" max="120" step="0.5" title="Standard tealights are 38 mm; some LED ones are 39–40 mm"></label>
+            <label>Clearance per side <input autocomplete="off" type="number" id="pTealightClear" value="1.0" min="0" max="5" step="0.1"></label>
+            <label>Top opening Ø <input autocomplete="off" type="number" id="pTop" value="0" min="0" max="400" step="1"></label>
           </div>
           <div class="grid" id="stringlightFields" hidden>
-            <label title="Hole the bulb and socket hang through">Bulb hole Ø <input type="number" id="pBulbHole" value="12" min="4" max="40" step="0.5"></label>
-            <label title="Width of the two L-shaped wire slots. 4 mm takes mini-light wire up to C7/C9 zip cord">Wire slot width <input type="number" id="pWireSlot" value="4" min="0.8" max="10" step="0.1"></label>
-            <label title="Steepest overhang allowed when printed neck-down, measured from vertical (slicer convention). Sets where the teardrop cap leaves the sphere">Max overhang (° from vertical) <input type="number" id="pOverhang" value="60" min="20" max="80" step="1"></label>
-            <label title="Clearance between the spinning ring and the neck">Print-in-place gap <input type="number" id="pGap" value="0.4" min="0.15" max="1" step="0.05"></label>
+            <label title="Hole the bulb and socket hang through">Bulb hole Ø <input autocomplete="off" type="number" id="pBulbHole" value="12" min="4" max="40" step="0.5"></label>
+            <label title="Width of the two L-shaped wire slots. 4 mm takes mini-light wire up to C7/C9 zip cord">Wire slot width <input autocomplete="off" type="number" id="pWireSlot" value="4" min="0.8" max="10" step="0.1"></label>
+            <label title="Steepest overhang allowed when printed neck-down, measured from vertical (slicer convention). Sets where the teardrop cap leaves the sphere">Printer Max Overhang (° from vertical) <input autocomplete="off" type="number" id="pOverhang" value="60" min="20" max="80" step="1"></label>
+            <label title="Clearance between the spinning ring and the neck">Print-in-place gap <input autocomplete="off" type="number" id="pGap" value="0.4" min="0.15" max="1" step="0.05"></label>
           </div>
           <p id="modelInfo" class="hint"></p>
 
           <h3>Print parameters <span class="hint">(mm)</span></h3>
           <div class="grid">
-            <label>Sphere diameter <input type="number" id="pDiameter" value="80" min="30" max="400" step="1"></label>
-            <label>Min thickness <input type="number" id="pTMin" value="0.8" min="0.2" max="10" step="0.1"></label>
-            <label>Max thickness <input type="number" id="pTMax" value="3.0" min="0.4" max="20" step="0.1"></label>
-            <label>Solid collar width <input type="number" id="pCollar" value="3" min="0" max="50" step="0.5"></label>
+            <label>Sphere diameter <input autocomplete="off" type="number" id="pDiameter" value="80" min="30" max="400" step="1"></label>
+            <label>Min thickness <input autocomplete="off" type="number" id="pTMin" value="0.8" min="0.2" max="10" step="0.1"></label>
+            <label>Max thickness <input autocomplete="off" type="number" id="pTMax" value="3.0" min="0.4" max="20" step="0.1"></label>
+            <label id="collarLabel" title="Full-thickness band next to openings, for strength">Solid collar width <input autocomplete="off" type="number" id="pCollar" value="3" min="0" max="50" step="0.5"></label>
             <label>Relief side
-              <select id="pRelief">
+              <select autocomplete="off" id="pRelief">
                 <option value="inside">Inside (smooth outside)</option>
                 <option value="outside">Outside (smooth inside)</option>
               </select>
             </label>
-            <label>Contrast curve (gamma) <input type="number" id="pGamma" value="1.0" min="0.2" max="4" step="0.1"></label>
+            <label>Contrast curve (gamma) <input autocomplete="off" type="number" id="pGamma" value="1.0" min="0.2" max="4" step="0.1"></label>
             <label>STL mesh detail
-              <select id="pResolution">
+              <select autocomplete="off" id="pResolution">
                 <option value="0.8">Draft (0.8 mm)</option>
                 <option value="0.5">Normal (0.5 mm)</option>
                 <option value="0.35" selected>Fine (0.35 mm)</option>
@@ -199,11 +201,13 @@
               </select>
             </label>
           </div>
+          <div id="lightingSection">
           <h3>Preview lighting</h3>
           <div class="grid">
-            <label>Light color <input type="color" id="pLightColor" value="#ffd9a6"></label>
-            <label>Brightness <input type="range" id="pExposure" min="0.2" max="4" step="0.05" value="1.2"></label>
-            <label>Material opacity <input type="range" id="pAttenuation" min="0.3" max="4" step="0.05" value="1.4"></label>
+            <label>Light color <input autocomplete="off" type="color" id="pLightColor" value="#ffd9a6"></label>
+            <label>Brightness <input autocomplete="off" type="range" id="pExposure" min="0.2" max="4" step="0.05" value="1.2"></label>
+            <label>Material opacity <input autocomplete="off" type="range" id="pAttenuation" min="0.3" max="4" step="0.05" value="1.4"></label>
+          </div>
           </div>
           <p id="stlStatus" class="hint"></p>
         </div>
@@ -222,12 +226,12 @@
           <canvas id="cutPreview" width="200" height="200"></canvas>
           <fieldset>
             <legend>Border fade</legend>
-            <label class="check"><input type="radio" name="cutFade" value="black" checked> Fade to black</label>
-            <label class="check"><input type="radio" name="cutFade" value="white"> Fade to white</label>
-            <label class="check"><input type="radio" name="cutFade" value="none"> Hard edge</label>
+            <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="black" checked> Fade to black</label>
+            <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="white"> Fade to white</label>
+            <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="none"> Hard edge</label>
           </fieldset>
           <label>Fade width <output id="cutFeatherOut"></output>
-            <input type="range" id="cutFeather" min="0" max="60" value="25">
+            <input autocomplete="off" type="range" id="cutFeather" min="0" max="60" value="25">
           </label>
           <div class="row">
             <button id="cutCancel">Cancel</button>

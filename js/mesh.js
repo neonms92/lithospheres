@@ -49,7 +49,7 @@ export function stringLightParts(p, R, Ri) {
   const rA = arcOut + 1.5;                                  // flat top of the ring ends here…
   const cone = 2.5;                                         // …then a 45° bearing cone
   const rOut = rA + cone;
-  const H = Math.max(cone + 1.2, 4);                        // ring height
+  const H = Math.max(cone + 1.2, 8);                        // ring height (fills the neck bore)
   const wall = Math.max(1.2, p.neckWall ?? 2);
   const rNi = rOut + g;                                     // neck bore
   const rNo = rNi + wall;                                   // neck tube outside
@@ -112,7 +112,9 @@ export function deriveGeometry(p) {
   }
   const theta0 = top.outer;
   const theta1 = Math.PI - bottom.outer;
-  const collarAng = Math.max(0, p.collar || 0) / R;
+  // Solid collar next to openings. The String Light cap is already solid, so it needs none
+  // (only the edge row itself is held at full thickness to meet the cap).
+  const collarAng = model === 'stringlight' ? 0 : Math.max(0, p.collar || 0) / R;
   return {
     model, R, Ri, tMin, tMax, neck,
     theta0, theta1,
