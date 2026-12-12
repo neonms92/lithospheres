@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lithospheres · Lithophane Sphere Designer</title>
+  <meta name="description" content="Design 3D-printable lithophane spheres in your browser: arrange photos and text, preview it backlit, export an STL.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <h1>Lithospheres <span>lithophane sphere designer</span></h1>
+    <div class="actions">
+      <button id="btnOpenProject" title="Open a saved .json project">Open project</button>
+      <button id="btnSaveProject" title="Save everything to a .json file">Save project</button>
+      <button id="btnExportPng" title="Download the flat design as a PNG">Download design PNG</button>
+      <button id="btnExportStl" class="primary" title="Generate a printable STL">Export STL</button>
+      <input type="file" id="projectFile" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left: tools -->
+    <aside class="panel tools">
+      <section>
+        <h2>Images</h2>
+        <label class="file-btn">
+          <input type="file" id="imageUpload" accept="image/*" multiple hidden>
+          <span>Upload images…</span>
+        </label>
+        <p class="hint">Click a thumbnail to cut a circle from it, or use it as the background.</p>
+        <div id="library" class="library"></div>
+      </section>
+
+      <section>
+        <h2>Background</h2>
+        <div class="row">
+          <label>Color <input type="color" id="bgColor" value="#ffffff"></label>
+          <label>Fit
+            <select id="bgFit">
+              <option value="cover">Cover</option>
+              <option value="contain">Contain</option>
+              <option value="stretch">Stretch</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <button id="bgClear" class="small">Remove background image</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Text</h2>
+        <textarea id="textInput" rows="2" placeholder="Type your text">Happy Birthday</textarea>
+        <label>Google font
+          <select id="fontSelect"></select>
+        </label>
+        <label>…or any Google Fonts family name
+          <input type="text" id="fontCustom" placeholder="e.g. Josefin Sans" list="fontNames">
+        </label>
+        <datalist id="fontNames"></datalist>
+        <div class="row">
+          <label>Size <input type="number" id="textSize" value="120" min="8" max="1000"></label>
+          <label>Color <input type="color" id="textColor" value="#000000"></label>
+        </div>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="textBold"> Bold</label>
+          <label class="check"><input type="checkbox" id="textItalic"> Italic</label>
+        </div>
+        <div class="row">
+          <label>Outline <input type="number" id="textStroke" value="0" min="0" max="40"></label>
+          <label>Outline color <input type="color" id="textStrokeColor" value="#ffffff"></label>
+        </div>
+        <button id="btnAddText" class="primary">Add text</button>
+        <p id="fontStatus" class="hint"></p>
+      </section>
+    </aside>
+
+    <!-- Centre: design + preview -->
+    <section class="workspace">
+      <div class="pane design-pane">
+        <div class="pane-head">
+          <h2>Lithophane source</h2>
+          <div class="row tight">
+            <label class="check" title="Stretch items horizontally by latitude so they look round on the sphere"><input type="checkbox" id="roundOnSphere" checked> Keep shapes round on sphere</label>
+            <label class="check" title="Show what the printer sees"><input type="checkbox" id="grayscale"> Grayscale</label>
+          </div>
+        </div>
+        <div class="design-wrap">
+          <canvas id="designCanvas"></canvas>
+        </div>
+        <p class="hint">The image wraps once around the sphere: the dashed vertical line faces front, the left and right edges meet at the back. Top is the north pole. Red bands are openings (not printed); grey bands are solid collars. Drag to move, drag the square to resize, drag the round handle to rotate (Shift snaps), mouse wheel to scale, Delete to remove.</p>
+
+        <div id="selectionPanel" class="selection" hidden>
+          <h3 id="selTitle">Selected</h3>
+          <div class="row">
+            <label>Size <input type="range" id="selSize" min="16" max="2048"></label>
+            <label>Rotation <input type="range" id="selRot" min="-180" max="180"></label>
+            <label>Opacity <input type="range" id="selOpacity" min="0" max="1" step="0.01"></label>
+          </div>
+          <div id="selTextFields" class="row" hidden>
+            <textarea id="selText" rows="2"></textarea>
+            <label>Font <input type="text" id="selFont" list="fontNames"></label>
+            <label>Color <input type="color" id="selColor"></label>
+            <label>Outline <input type="number" id="selStroke" min="0" max="40"></label>
+            <label>Outline color <input type="color" id="selStrokeColor"></label>
+            <label class="check"><input type="checkbox" id="selBold"> Bold</label>
+            <label class="check"><input type="checkbox" id="selItalic"> Italic</label>
+          </div>
+          <div class="row">
+            <button id="selRecut" class="small">Re-cut circle…</button>
+            <button id="selUp" class="small">Bring forward</button>
+            <button id="selDown" class="small">Send backward</button>
+            <button id="selDup" class="small">Duplicate</button>
+            <button id="selDelete" class="small danger">Delete</button>
+          </div>
+        </div>
+
+        <div class="layers">
+          <h3>Layers</h3>
+          <ol id="layerList"></ol>
+        </div>
+      </div>
+
+      <div class="pane preview-pane">
+        <div class="pane-head">
+          <h2>Backlit preview</h2>
+          <div class="row tight">
+            <label class="check"><input type="checkbox" id="lightOn" checked> Light on</label>
+            <label class="check"><input type="checkbox" id="autoRotate" checked> Spin</label>
+          </div>
+        </div>
+        <div id="preview3d" class="preview3d"></div>
+
+        <div class="params">
+          <h3>Print parameters <span class="hint">(mm)</span></h3>
+          <div class="grid">
+            <label>Sphere diameter <input type="number" id="pDiameter" value="80" min="20" max="400" step="1"></label>
+            <label>Min thickness <input type="number" id="pTMin" value="0.8" min="0.2" max="10" step="0.1"></label>
+            <label>Max thickness <input type="number" id="pTMax" value="3.0" min="0.4" max="20" step="0.1"></label>
+            <label>Bottom opening Ø <input type="number" id="pBottom" value="40" min="0" max="400" step="1"></label>
+            <label>Top opening Ø <input type="number" id="pTop" value="0" min="0" max="400" step="1"></label>
+            <label>Solid collar width <input type="number" id="pCollar" value="3" min="0" max="50" step="0.5"></label>
+            <label>Relief side
+              <select id="pRelief">
+                <option value="inside">Inside (smooth outside)</option>
+                <option value="outside">Outside (smooth inside)</option>
+              </select>
+            </label>
+            <label>Contrast curve (gamma) <input type="number" id="pGamma" value="1.0" min="0.2" max="4" step="0.1"></label>
+            <label>STL mesh detail
+              <select id="pResolution">
+                <option value="0.8">Draft (0.8 mm)</option>
+                <option value="0.5">Normal (0.5 mm)</option>
+                <option value="0.35" selected>Fine (0.35 mm)</option>
+                <option value="0.25">Extra fine (0.25 mm, big file)</option>
+              </select>
+            </label>
+          </div>
+          <h3>Preview lighting</h3>
+          <div class="grid">
+            <label>Light color <input type="color" id="pLightColor" value="#ffd9a6"></label>
+            <label>Brightness <input type="range" id="pExposure" min="0.2" max="4" step="0.05" value="1.2"></label>
+            <label>Material opacity <input type="range" id="pAttenuation" min="0.3" max="4" step="0.05" value="1.4"></label>
+          </div>
+          <p id="stlStatus" class="hint"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Circle cutter modal -->
+  <div id="cutter" class="modal" hidden tabindex="-1">
+    <div class="modal-box">
+      <h2>Cut a circle</h2>
+      <p class="hint">Drag inside the circle to move it, drag its edge (or scroll) to resize, click elsewhere to re-centre.</p>
+      <div class="cutter-body">
+        <div class="cut-stage"><canvas id="cutCanvas"></canvas></div>
+        <div class="cut-side">
+          <canvas id="cutPreview" width="200" height="200"></canvas>
+          <fieldset>
+            <legend>Border fade</legend>
+            <label class="check"><input type="radio" name="cutFade" value="black" checked> Fade to black</label>
+            <label class="check"><input type="radio" name="cutFade" value="white"> Fade to white</label>
+            <label class="check"><input type="radio" name="cutFade" value="none"> Hard edge</label>
+          </fieldset>
+          <label>Fade width <output id="cutFeatherOut"></output>
+            <input type="range" id="cutFeather" min="0" max="60" value="25">
+          </label>
+          <div class="row">
+            <button id="cutCancel">Cancel</button>
+            <button id="cutOk" class="primary">Add circle to design</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="busy" class="busy" hidden><div><div class="spinner"></div><p id="busyText">Working…</p></div></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
