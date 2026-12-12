@@ -107,7 +107,7 @@
         <div class="design-wrap">
           <canvas id="designCanvas"></canvas>
         </div>
-        <p class="hint">The image wraps once around the sphere: the dashed vertical line faces front, the left and right edges meet at the back. Top is the north pole. Red bands are openings (not printed); grey bands are solid collars. Drag to move, drag the square to resize, drag the round handle to rotate (Shift snaps), mouse wheel to scale, Delete to remove.</p>
+        <p class="hint">The image wraps once around the sphere: the dashed vertical line faces front, the left and right edges meet at the back. Top is the north pole. Red bands are not part of the lithophane (openings, or the String Light's solid cap); grey bands are solid collars. Drag to move, drag the square to resize, drag the round handle to rotate (Shift snaps), mouse wheel to scale, Delete to remove.</p>
 
         <div id="selectionPanel" class="selection" hidden>
           <h3 id="selTitle">Selected</h3>
@@ -144,6 +144,11 @@
         <div class="pane-head">
           <h2>Backlit preview</h2>
           <div class="row tight">
+            <select id="viewMode" title="Preview view">
+              <option value="backlit">Backlit</option>
+              <option value="model">Model</option>
+              <option value="section">Cut-away</option>
+            </select>
             <label class="check"><input type="checkbox" id="lightOn" checked> Light on</label>
             <label class="check"><input type="checkbox" id="autoRotate" checked> Spin</label>
           </div>
@@ -151,13 +156,33 @@
         <div id="preview3d" class="preview3d"></div>
 
         <div class="params">
+          <h3>Model</h3>
+          <label>Preset
+            <select id="pModel">
+              <option value="tealight">Tealight</option>
+              <option value="stringlight">String Light ornament</option>
+            </select>
+          </label>
+          <p id="modelDesc" class="hint"></p>
+          <div class="grid" id="tealightFields">
+            <label>Tealight Ø <input type="number" id="pTealightDia" value="38" min="10" max="120" step="0.5" title="Standard tealights are 38 mm; some LED ones are 39–40 mm"></label>
+            <label>Clearance per side <input type="number" id="pTealightClear" value="1.0" min="0" max="5" step="0.1"></label>
+            <label>Top opening Ø <input type="number" id="pTop" value="0" min="0" max="400" step="1"></label>
+          </div>
+          <div class="grid" id="stringlightFields" hidden>
+            <label title="Hole the bulb and socket hang through">Bulb hole Ø <input type="number" id="pBulbHole" value="12" min="4" max="40" step="0.5"></label>
+            <label title="Narrow entry the wire squeezes past (a bit smaller than the wire)">Wire grip slot <input type="number" id="pWireGrip" value="1.6" min="0.6" max="5" step="0.1"></label>
+            <label title="Where the wire sits once clipped in (about the wire's thickness)">Wire pocket <input type="number" id="pWirePocket" value="2.4" min="0.8" max="6" step="0.1"></label>
+            <label title="Clearance between the spinning ring and the neck">Print-in-place gap <input type="number" id="pGap" value="0.4" min="0.15" max="1" step="0.05"></label>
+            <label>Bottom opening Ø <input type="number" id="pBottom" value="0" min="0" max="400" step="1"></label>
+          </div>
+          <p id="modelInfo" class="hint"></p>
+
           <h3>Print parameters <span class="hint">(mm)</span></h3>
           <div class="grid">
-            <label>Sphere diameter <input type="number" id="pDiameter" value="80" min="20" max="400" step="1"></label>
+            <label>Sphere diameter <input type="number" id="pDiameter" value="80" min="30" max="400" step="1"></label>
             <label>Min thickness <input type="number" id="pTMin" value="0.8" min="0.2" max="10" step="0.1"></label>
             <label>Max thickness <input type="number" id="pTMax" value="3.0" min="0.4" max="20" step="0.1"></label>
-            <label>Bottom opening Ø <input type="number" id="pBottom" value="40" min="0" max="400" step="1"></label>
-            <label>Top opening Ø <input type="number" id="pTop" value="0" min="0" max="400" step="1"></label>
             <label>Solid collar width <input type="number" id="pCollar" value="3" min="0" max="50" step="0.5"></label>
             <label>Relief side
               <select id="pRelief">

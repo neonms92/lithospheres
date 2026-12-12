@@ -1,9 +1,9 @@
 // Checks that the exported shell is a closed, consistently oriented (watertight) mesh.
 // Run with: node tests/mesh.test.mjs
-import { buildShellMesh, meshToBinarySTL } from '../js/mesh.js';
+import { buildModelMesh, meshToBinarySTL } from '../js/mesh.js';
 
-function check(label, params, sample) {
-  const m = buildShellMesh(params, sample);
+function check(label, params, sample, opts) {
+  const m = buildModelMesh(params, sample, opts);
   const I = m.indices, P = m.positions;
   const edges = new Map();
   let vol = 0;
@@ -23,18 +23,28 @@ function check(label, params, sample) {
   }
   const stl = meshToBinarySTL(m);
   const ok = bad === 0 && vol > 0 && stl.byteLength === 84 + 50 * m.triangleCount;
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${label}: ${m.triangleCount} triangles, ${bad} bad edges, volume ${vol.toFixed(0)} mm³`);
+  // Count separate shells (connected components) so print-in-place parts are visible in the output.
+  const parent = new Int32Array(P.length / 3).map((_, i) => i);
+  const find = (x) => { while (parent[x] !== x) x = parent[x] = parent[parent[x]]; return x; };
+  for (let t = 0; t < I.length; t += 3) { parent[find(I[t])] = find(I[t + 1]); parent[find(I[t + 1])] = find(I[t + 2]); }
+  const shells = new Set([...I].map(find)).size;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${label}: ${m.triangleCount} triangles, ${shells} shell(s), ${bad} bad edges, volume ${vol.toFixed(0)} mm³`);
   return ok;
 }
 
-const base = { diameter: 80, tMin: 0.8, tMax: 3, topOpening: 0, bottomOpening: 40, collar: 3, gamma: 1, reliefSide: 'inside', resolution: 1 };
+const base = { model: 'tealight', diameter: 80, tMin: 0.8, tMax: 3, topOpening: 0, tealightDiameter: 38, tealightClearance: 1, collar: 3, gamma: 1, reliefSide: 'inside', resolution: 1 };
+const ornament = { ...base, model: 'stringlight', diameter: 70, bottomOpening: 0, bulbHole: 12, wireGrip: 1.6, wirePocket: 2.4, gap: 0.4 };
 const pattern = (u, v) => 0.5 + 0.5 * Math.sin(u * 40) * Math.cos(v * 30);
 const results = [
   check('bottom opening, relief inside', base, pattern),
   check('top + bottom openings', { ...base, topOpening: 20 }, pattern),
-  check('closed sphere', { ...base, bottomOpening: 0 }, pattern),
+  check('tealight, zero-size hole (closed sphere)', { ...base, tealightDiameter: 0, tealightClearance: 0 }, pattern),
   check('relief outside', { ...base, reliefSide: 'outside', topOpening: 10 }, pattern),
   check('all black', base, () => 0),
   check('all white', base, () => 1),
+  check('string light ornament', ornament, pattern),
+  check('string light, print orientation', ornament, pattern, { forPrint: true }),
+  check('string light, relief outside, bottom hole', { ...ornament, reliefSide: 'outside', bottomOpening: 10 }, pattern),
+  check('string light, big bulb hole', { ...ornament, diameter: 100, bulbHole: 24 }, pattern),
 ];
 if (!results.every(Boolean)) process.exit(1);

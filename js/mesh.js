@@ -1,10 +1,23 @@
-// Geometry for the lithophane sphere: shared by the live preview and STL export.
+// Geometry for the lithophane models: shared by the live preview and STL export.
 // Pure functions only (no DOM), so this module can be tested in Node.
 //
 // Mapping convention (used everywhere):
 //   u in [0,1] runs left→right across the design (longitude),
 //   v in [0,1] runs top→bottom (polar angle theta = v * PI, 0 = north pole).
 //   u = 0.5 faces the viewer (+Z); the left/right edges meet at the back seam.
+// Coordinates are millimetres, Y up, in the orientation the model is *used* in
+// (a String Light ornament hangs neck-up; it is flipped for printing on export).
+
+export const MODELS = {
+  tealight: {
+    label: 'Tealight',
+    description: 'Sits over a tealight. Flat bottom ring with a hole sized to a standard tealight plus clearance; prints hole-down.',
+  },
+  stringlight: {
+    label: 'String Light ornament',
+    description: 'Hangs on a Christmas light string. Print-in-place: the shell plus a captured, free-spinning hook ring in the neck; prints neck-down.',
+  },
+};
 
 export function spherePoint(u, theta, r) {
   const phi = 2 * Math.PI * (u - 0.5);
@@ -12,18 +25,93 @@ export function spherePoint(u, theta, r) {
   return [r * s * Math.sin(phi), r * Math.cos(theta), r * s * Math.cos(phi)];
 }
 
+/**
+ * Polar angles where a horizontal plane cuts a clear hole of diameter `dia`
+ * through a shell (outer radius R, inner radius Ri), measured from the nearest pole.
+ * Both rings lie in the same plane, so the rim is flat (good for sitting on a bed or table).
+ */
+function flatOpening(dia, R, Ri) {
+  if (!(dia > 0)) return { outer: 0, inner: 0, radius: 0 };
+  const a = Math.min(dia / 2, Ri * 0.95);
+  const inner = Math.asin(a / Ri);
+  const y = Ri * Math.cos(inner);
+  return { outer: Math.acos(Math.min(y / R, 1)), inner, radius: a };
+}
+
+/** Dimensions of the String Light neck and hook ring. All radii in mm, use orientation. */
+export function stringLightParts(p, R, Ri) {
+  const g = Math.max(0.15, p.gap ?? 0.4);                 // print-in-place clearance
+  const rIn = Math.max(2, (p.bulbHole ?? 12) / 2);          // hole the bulb/socket hangs through
+  const slitW = Math.max(0.6, p.wireGrip ?? 1.6);           // narrow entry the wire squeezes past
+  const pocketW = Math.max(slitW + 0.2, p.wirePocket ?? 2.4); // where the wire sits once clipped in
+  const slitLen = 1.5;
+  const pocketLen = Math.max(pocketW + 0.6, 2.5);
+  const rA = rIn + slitLen + pocketLen + 1.2;               // flat top of the ring ends here…
+  const cone = 2.5;                                         // …then a 45° bearing cone
+  const rOut = rA + cone;
+  const H = Math.max(cone + 1.2, 4);                        // ring height
+  const wall = Math.max(1.2, p.neckWall ?? 2);
+  const rNi = rOut + g;                                     // neck bore
+  const rNo = rNi + wall;                                   // neck outside
+  const rL = rA + g * Math.SQRT2;                           // lip inner edge (parallel to the cone, gap g)
+  const rFl = Math.max(rIn + 0.8, rOut - 1.5);              // lower stop flange tip (captures the ring)
+  const c = Math.SQRT1_2;
+  // The cap meets the sphere where its surface is at 45°, so the whole cap prints without supports.
+  const yOuterCone = (r) => Math.SQRT2 * R - r;
+  const yInnerCone = (r) => Math.SQRT2 * Ri - r;
+  const yNeckBase = yOuterCone(rNo);
+  let yTip = yInnerCone(rFl) + 1.0;
+  let yTop = yTip + (rNi - rFl) + g + H;
+  if (yTop < yNeckBase + 2) { yTop = yNeckBase + 2; yTip = yTop - H - g - (rNi - rFl); }
+  const yWallBottom = yTip + (rNi - rFl);
+  const fits = rNo < R * c - 1 && rIn < rFl && Ri > 5;
+  return {
+    g, rIn, slitW, pocketW, slitLen, pocketLen, rA, rOut, H, rNi, rNo, rL, rFl, yTop, yTip, yWallBottom,
+    yNeckBase, fits,
+    // Profile from the sphere's outer edge (at 45°) to its inner edge, through cap, neck, lip and flange.
+    profile: [
+      [rNo, yNeckBase],
+      [rNo, yTop],
+      [rL, yTop],
+      [rNi, yTop - (rNi - rL)],
+      [rNi, yWallBottom],
+      [rFl, yTip],
+      [rFl, yInnerCone(rFl)],
+    ],
+    capTheta: Math.PI / 4,
+    height: yTop + R,
+  };
+}
+
 /** Normalise raw parameters and derive the polar-angle limits of the shell. */
 export function deriveGeometry(p) {
-  const R = Math.max(1, p.diameter / 2);
-  const tMax = Math.min(Math.max(p.tMax, 0.1), R * 0.9);
+  const model = p.model === 'stringlight' ? 'stringlight' : 'tealight';
+  const R = Math.max(5, p.diameter / 2);
+  const tMax = Math.min(Math.max(p.tMax, 0.1), R * 0.5);
   const tMin = Math.min(Math.max(p.tMin, 0.05), tMax);
-  const openingAngle = (dia) => (dia > 0 ? Math.asin(Math.min(dia / 2 / R, 0.98)) : 0);
-  const theta0 = openingAngle(p.topOpening || 0);
-  const theta1 = Math.PI - openingAngle(p.bottomOpening || 0);
+  const Ri = R - tMax;
+
+  let top, bottom, neck = null;
+  if (model === 'stringlight') {
+    neck = stringLightParts(p, R, Ri);
+    top = { outer: neck.capTheta, inner: neck.capTheta, profile: neck.profile };
+    bottom = flatOpening(p.bottomOpening || 0, R, Ri);
+  } else {
+    const hole = (p.tealightDiameter ?? 38) + 2 * Math.max(0, p.tealightClearance ?? 1);
+    top = flatOpening(p.topOpening || 0, R, Ri);
+    bottom = flatOpening(hole, R, Ri);
+  }
+  const theta0 = top.outer;
+  const theta1 = Math.PI - bottom.outer;
   const collarAng = Math.max(0, p.collar || 0) / R;
   return {
-    R, tMin, tMax, theta0, theta1,
-    // Collar only exists next to an actual opening.
+    model, R, Ri, tMin, tMax, neck,
+    theta0, theta1,
+    theta0Inner: top.inner,
+    theta1Inner: Math.PI - bottom.inner,
+    topProfile: top.profile || null,
+    bottomHole: bottom.radius * 2,
+    // Openings get a solid collar of full thickness (always at least the rim itself).
     collarTop: theta0 > 0 ? theta0 + collarAng : -1,
     collarBottom: theta1 < Math.PI ? theta1 - collarAng : 10,
     gamma: p.gamma > 0 ? p.gamma : 1,
@@ -60,28 +148,25 @@ export function thicknessAt(g, brightness, theta) {
   return g.tMax - b * (g.tMax - g.tMin);
 }
 
-/**
- * Build a closed, manifold shell mesh.
- * @param params  user parameters (diameter, tMin, tMax, topOpening, bottomOpening, collar, gamma, reliefSide, resolution)
- * @param sample  brightness sampler f(u, v)
- * @returns {{positions: Float32Array, indices: Uint32Array, triangleCount: number}}
- */
-export function buildShellMesh(params, sample) {
-  const g = deriveGeometry(params);
+/** Small indexed-mesh builder that drops degenerate triangles. */
+class MeshBuilder {
+  constructor() { this.pos = []; this.idx = []; }
+  v(x, y, z) { this.pos.push(x, y, z); return this.pos.length / 3 - 1; }
+  tri(a, b, c) { if (a !== b && b !== c && a !== c) this.idx.push(a, b, c); }
+}
+
+/** The lithophane shell (sphere + openings, and the cap/neck for the String Light). */
+function buildShell(mb, g, params, sample) {
   const res = Math.max(0.1, params.resolution || 0.5);
   const N = Math.max(48, Math.round((2 * Math.PI * g.R) / res));
   const M = Math.max(12, Math.round(((g.theta1 - g.theta0) * g.R) / res));
   const smoothStep = 4; // the smooth surface needs far fewer rows than the relief surface
 
-  const positions = [];
-  const indices = [];
-  const addVertex = (p) => { positions.push(p[0], p[1], p[2]); return positions.length / 3 - 1; };
-
-  const thetaOf = (i) => g.theta0 + ((g.theta1 - g.theta0) * i) / M;
   const isPole = (theta) => theta < 1e-9 || theta > Math.PI - 1e-9;
-
   const reliefRadius = (t) => (g.reliefSide === 'inside' ? g.R - t : g.R - g.tMax + t);
   const smoothRadius = g.reliefSide === 'inside' ? g.R : g.R - g.tMax;
+  const reliefAt = (u, v, theta) => reliefRadius(thicknessAt(g, sample(u, v), theta));
+  const smoothAt = () => smoothRadius;
 
   // A row is an array of N vertex indices (a pole row repeats one vertex N times).
   const makeRow = (theta, radiusAt) => {
@@ -89,78 +174,191 @@ export function buildShellMesh(params, sample) {
     if (isPole(theta)) {
       let sum = 0;
       for (let j = 0; j < N; j++) sum += radiusAt((j + 0.5) / N, v, theta);
-      const idx = addVertex(spherePoint(0.5, theta, sum / N));
-      return new Array(N).fill(idx);
+      const p = spherePoint(0.5, theta, sum / N);
+      return new Array(N).fill(mb.v(...p));
     }
     const row = new Array(N);
     for (let j = 0; j < N; j++) {
       const u = j / N;
-      row[j] = addVertex(spherePoint(u, theta, radiusAt(u, v, theta)));
+      row[j] = mb.v(...spherePoint(u, theta, radiusAt(u, v, theta)));
+    }
+    return row;
+  };
+  // A ring at radius r (distance from the axis) and height y, on the same columns as the sphere.
+  const makeRing = (r, y) => {
+    const row = new Array(N);
+    for (let j = 0; j < N; j++) {
+      const phi = 2 * Math.PI * (j / N - 0.5);
+      row[j] = mb.v(r * Math.sin(phi), y, r * Math.cos(phi));
     }
     return row;
   };
 
-  const reliefAt = (u, v, theta) => reliefRadius(thicknessAt(g, sample(u, v), theta));
-  const smoothAt = () => smoothRadius;
+  const rowsFor = (t0, t1, radiusAt, step) => {
+    const rows = [];
+    const th = (i) => t0 + ((t1 - t0) * i) / M;
+    for (let i = 0; i <= M; i += step) rows.push(makeRow(th(i), radiusAt));
+    if (M % step !== 0) rows.push(makeRow(th(M), radiusAt));
+    return rows;
+  };
 
-  const reliefRows = [];
-  for (let i = 0; i <= M; i++) reliefRows.push(makeRow(thetaOf(i), reliefAt));
-  const smoothRows = [];
-  for (let i = 0; i <= M; i += smoothStep) smoothRows.push(makeRow(thetaOf(i), smoothAt));
-  if ((M % smoothStep) !== 0) smoothRows.push(makeRow(thetaOf(M), smoothAt));
+  // The outer and inner skins may span slightly different angles (flat openings).
+  const inside = g.reliefSide === 'inside';
+  const outerRows = rowsFor(g.theta0, g.theta1, inside ? smoothAt : reliefAt, inside ? smoothStep : 1);
+  const innerRows = rowsFor(g.theta0Inner, g.theta1Inner, inside ? reliefAt : smoothAt, inside ? 1 : smoothStep);
 
-  const tri = (a, b, c) => { if (a !== b && b !== c && a !== c) indices.push(a, b, c); };
-
-  // Stitch a surface; outward=true gives normals pointing away from the centre.
   const stitch = (rows, outward) => {
     for (let i = 0; i < rows.length - 1; i++) {
       const A = rows[i], B = rows[i + 1];
       for (let j = 0; j < N; j++) {
         const j1 = (j + 1) % N;
-        if (outward) {
-          tri(A[j], B[j], A[j1]);
-          tri(A[j1], B[j], B[j1]);
-        } else {
-          tri(A[j], A[j1], B[j]);
-          tri(A[j1], B[j1], B[j]);
-        }
+        if (outward) { mb.tri(A[j], B[j], A[j1]); mb.tri(A[j1], B[j], B[j1]); }
+        else { mb.tri(A[j], A[j1], B[j]); mb.tri(A[j1], B[j1], B[j]); }
       }
     }
   };
-
-  const outerRows = g.reliefSide === 'inside' ? smoothRows : reliefRows;
-  const innerRows = g.reliefSide === 'inside' ? reliefRows : smoothRows;
   stitch(outerRows, true);
   stitch(innerRows, false);
 
-  // Rims joining outer and inner surfaces at the openings.
+  // Rims: a chain of rings from the outer skin's edge to the inner skin's edge.
+  const topChain = [outerRows[0], ...(g.topProfile || []).map(([r, y]) => makeRing(r, y)), innerRows[0]];
   if (!isPole(g.theta0)) {
-    const o = outerRows[0], n = innerRows[0];
-    for (let j = 0; j < N; j++) {
-      const j1 = (j + 1) % N;
-      tri(o[j], o[j1], n[j]);
-      tri(n[j], o[j1], n[j1]);
+    for (let k = 0; k < topChain.length - 1; k++) {
+      const A = topChain[k], B = topChain[k + 1];
+      for (let j = 0; j < N; j++) {
+        const j1 = (j + 1) % N;
+        mb.tri(A[j], A[j1], B[j]);
+        mb.tri(B[j], A[j1], B[j1]);
+      }
     }
   }
   if (!isPole(g.theta1)) {
-    const o = outerRows[outerRows.length - 1], n = innerRows[innerRows.length - 1];
+    const A = outerRows[outerRows.length - 1], B = innerRows[innerRows.length - 1];
     for (let j = 0; j < N; j++) {
       const j1 = (j + 1) % N;
-      tri(o[j], n[j], o[j1]);
-      tri(o[j1], n[j], n[j1]);
+      mb.tri(A[j], B[j], A[j1]);
+      mb.tri(A[j1], B[j], B[j1]);
     }
   }
+  return { columns: N, rows: M };
+}
 
+/**
+ * The String Light hook ring: a washer that spins inside the neck.
+ * Top (use orientation) is flat around a central bulb hole, with two keyhole slots
+ * (narrow entry + wider pocket) opposite each other that grip the light-string wire
+ * on either side of the bulb socket. Its outer edge is a 45° cone that the neck lip
+ * rests on, so it prints in place (flat face on the bed) without supports.
+ */
+function buildHookRing(mb, n, res) {
+  const yTop = n.yTop, yBot = n.yTop - n.H;
+  const topAt = (r) => (r <= n.rA ? yTop : yTop - (r - n.rA));
+
+  // Ring radii, including every feature edge exactly.
+  const radii = [];
+  const span = (a, b, maxStep) => {
+    const k = Math.max(1, Math.ceil((b - a) / maxStep));
+    for (let i = radii.length ? 1 : 0; i <= k; i++) radii.push(a + ((b - a) * i) / k);
+  };
+  const r1 = n.rIn + n.slitLen, r2 = r1 + n.pocketLen;
+  span(n.rIn, r1, 1);
+  span(r1, r2, 1);
+  span(r2, n.rA, 1);
+  span(n.rA, n.rOut, 0.5);
+
+  // Angular layout: slots at alpha = 0 and PI, with columns exactly on the slot walls.
+  const fill = Math.max(16, Math.round((Math.PI * n.rOut) / Math.max(res, 0.3)));
+  const segs = []; // [kind, from(r), to(r), count]
+  const e0 = (r) => Math.asin(Math.min(n.slitW / 2 / r, 0.99));
+  const e1 = (r) => Math.asin(Math.min(n.pocketW / 2 / r, 0.99));
+  for (const base of [0, Math.PI]) {
+    segs.push(['pocket', (r) => base - e1(r), (r) => base - e0(r), 2]);
+    segs.push(['slit', (r) => base - e0(r), (r) => base + e0(r), 2]);
+    segs.push(['pocket', (r) => base + e0(r), (r) => base + e1(r), 2]);
+    segs.push(['solid', (r) => base + e1(r), (r) => base + Math.PI - e1(r), fill]);
+  }
+  const colKind = [];
+  const colAngle = (k, r) => {
+    let kk = k;
+    for (const [, from, to, count] of segs) {
+      if (kk < count) return from(r) + ((to(r) - from(r)) * kk) / count;
+      kk -= count;
+    }
+    return 0;
+  };
+  for (const [kind, , , count] of segs) for (let i = 0; i < count; i++) colKind.push(kind);
+  const K = colKind.length;
+
+  const present = (i, k) => {
+    if (i < 0 || i >= radii.length - 1) return false;
+    const k0 = ((k % K) + K) % K;
+    const rMid = (radii[i] + radii[i + 1]) / 2;
+    const kind = colKind[k0];
+    if (rMid < r1 && kind === 'slit') return false;
+    if (rMid > r1 && rMid < r2 && kind !== 'solid') return false;
+    return true;
+  };
+
+  const T = [], B = [];
+  radii.forEach((r, i) => {
+    T[i] = []; B[i] = [];
+    for (let k = 0; k < K; k++) {
+      const a = colAngle(k, r);
+      const x = r * Math.cos(a), z = r * Math.sin(a);
+      T[i][k] = mb.v(x, topAt(r), z);
+      B[i][k] = mb.v(x, yBot, z);
+    }
+  });
+  const wall = (Ta, Tb, Ba, Bb) => { mb.tri(Tb, Ta, Ba); mb.tri(Tb, Ba, Bb); };
+  for (let i = 0; i < radii.length - 1; i++) {
+    for (let k = 0; k < K; k++) {
+      if (!present(i, k)) continue;
+      const k1 = (k + 1) % K;
+      // Top (+Y) and bottom (-Y) faces.
+      mb.tri(T[i][k], T[i][k1], T[i + 1][k]);
+      mb.tri(T[i + 1][k], T[i][k1], T[i + 1][k1]);
+      mb.tri(B[i][k], B[i + 1][k], B[i][k1]);
+      mb.tri(B[i + 1][k], B[i + 1][k1], B[i][k1]);
+      // Side walls wherever the neighbouring cell is empty.
+      if (!present(i - 1, k)) wall(T[i][k], T[i][k1], B[i][k], B[i][k1]);
+      if (!present(i, k + 1)) wall(T[i][k1], T[i + 1][k1], B[i][k1], B[i + 1][k1]);
+      if (!present(i + 1, k)) wall(T[i + 1][k1], T[i + 1][k], B[i + 1][k1], B[i + 1][k]);
+      if (!present(i, k - 1)) wall(T[i + 1][k], T[i][k], B[i + 1][k], B[i][k]);
+    }
+  }
+}
+
+/**
+ * Build the complete printable model as one indexed mesh (may contain several shells).
+ * @param params  user parameters
+ * @param sample  brightness sampler f(u, v)
+ * @param opts    { forPrint: flip into print orientation (String Light prints neck-down) }
+ */
+export function buildModelMesh(params, sample, opts = {}) {
+  const g = deriveGeometry(params);
+  const mb = new MeshBuilder();
+  const info = buildShell(mb, g, params, sample);
+  const shellIndexCount = mb.idx.length;
+  if (g.model === 'stringlight') buildHookRing(mb, g.neck, Math.max(0.1, params.resolution || 0.5));
+  const positions = new Float32Array(mb.pos);
+  if (opts.forPrint && g.model === 'stringlight') {
+    // Rotate 180° about X: neck down on the bed.
+    for (let i = 0; i < positions.length; i += 3) { positions[i + 1] = -positions[i + 1]; positions[i + 2] = -positions[i + 2]; }
+  }
   return {
-    positions: new Float32Array(positions),
-    indices: new Uint32Array(indices),
-    triangleCount: indices.length / 3,
-    columns: N,
-    rows: M,
+    positions,
+    indices: new Uint32Array(mb.idx),
+    triangleCount: mb.idx.length / 3,
+    ...info,
+    shellIndexCount,
+    geometry: g,
   };
 }
 
-/** Encode an indexed mesh as a binary STL (ArrayBuffer). */
+/** Back-compatible name: the full model in use orientation. */
+export const buildShellMesh = (params, sample) => buildModelMesh(params, sample);
+
+/** Encode an indexed mesh as a binary STL (ArrayBuffer). Converts Y-up to the usual Z-up. */
 export function meshToBinarySTL(mesh, header = 'Lithosphere lithophane') {
   const { positions: P, indices: I } = mesh;
   const count = I.length / 3;
@@ -176,7 +374,7 @@ export function meshToBinarySTL(mesh, header = 'Lithosphere lithophane') {
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const len = Math.hypot(nx, ny, nz) || 1;
     nx /= len; ny /= len; nz /= len;
-    // STL is conventionally Z-up; our mesh is Y-up, so swap axes (x, y, z) -> (x, -z, y).
+    // (x, y, z) -> (x, -z, y) is a proper rotation, so winding stays outward.
     const put = (x, y, z) => {
       dv.setFloat32(off, x, true); dv.setFloat32(off + 4, -z, true); dv.setFloat32(off + 8, y, true); off += 12;
     };
