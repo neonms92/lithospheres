@@ -242,9 +242,9 @@ export function drawScenery(ctx, layers, W, H, stretchAt) {
         for (let k = L0.k; k <= R0.k; k++) ctx.lineTo(points[k][0], points[k][1] - 2);
         ctx.lineTo(R0.x, R0.y);
         // The snowline: an "M", low down both ridges and in the middle, notched up in between.
-        ctx.lineTo(px + (R0.x - px) * 0.3, py + d * 0.4);
+        ctx.lineTo(px + (R0.x - px) * 0.16, py + d * 0.42);
         ctx.lineTo(px, py + d * 0.75);
-        ctx.lineTo(px - (px - L0.x) * 0.3, py + d * 0.4);
+        ctx.lineTo(px - (px - L0.x) * 0.16, py + d * 0.42);
         ctx.closePath();
         ctx.fill();
       });
