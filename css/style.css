@@ -15,6 +15,7 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+html { touch-action: manipulation; } /* no double-tap zoom delay on buttons */
 html, body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
 
 h1, h2, h3 { margin: 0; font-weight: 600; }
@@ -28,6 +29,8 @@ h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .topbar h1 { font-size: 18px; }
 .topbar h1 span { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 6px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.project-name { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: auto; margin-left: 12px; }
+.project-name input { width: 200px; }
 
 button, .file-btn span {
   font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
@@ -126,3 +129,39 @@ legend { color: var(--muted); font-size: 12px; }
 .layer-card .layer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .layer-card .layer-head label { margin: 0; }
 .layer-card .layer-body { margin-top: 4px; }
+
+/* ---------------------------------------------------------------- phones */
+@media (max-width: 700px) {
+  html, body { font-size: 15px; }
+  .topbar { padding: 8px 10px; gap: 8px; }
+  .topbar h1 span { display: none; }
+  .project-name { margin: 0; flex: 1 1 160px; }
+  .project-name input { width: 100%; }
+  .actions { width: 100%; gap: 6px; }
+  .actions button { flex: 1 1 auto; padding: 8px 8px; font-size: 13px; }
+  /* Design and preview first, tools after. */
+  .layout { display: flex; flex-direction: column; padding: 8px; gap: 8px; min-height: 0; }
+  .workspace { order: -1; gap: 8px; }
+  .panel, .pane { padding: 10px; }
+  .pane-head .row.tight { gap: 10px; }
+  /* Bigger touch targets. */
+  button.small { padding: 7px 10px; font-size: 13px; }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+  input[type="range"] { height: 28px; }
+  .thumb .thumb-actions button { padding: 6px 4px; font-size: 12px; }
+  .params .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .preview3d { max-width: none; }
+  .modal { padding: 6px; }
+  .modal-box { padding: 10px; max-height: 100vh; max-height: 100dvh; }
+  .cut-stage { flex-basis: 100%; }
+  .cut-side { flex: 1 1 100%; display: grid; grid-template-columns: 120px 1fr; gap: 4px 12px; align-items: start; }
+  .cut-side #cutPreview { width: 120px; height: 120px; grid-row: span 2; }
+  .cut-side fieldset { margin: 0; }
+  .cut-side > label, .cut-side > .row { grid-column: 1 / -1; }
+  .cut-side .row button { flex: 1 1 auto; }
+}
+/* On touch screens a one-finger vertical swipe over the 3D preview scrolls the page;
+   sideways drags still turn the model and pinch zooms it. */
+@media (max-width: 700px) and (pointer: coarse) {
+  .preview3d canvas { touch-action: pan-y !important; }
+}

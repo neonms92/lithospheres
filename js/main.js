@@ -221,6 +221,9 @@ function renderLibrary() {
     bg.onclick = () => {
       designer.bg.image = entry.img;
       designer.bg.libId = entry.id;
+      // A photo background replaces the sample scenery.
+      for (const k of LAYER_ORDER) designer.layers[k].on = false;
+      renderSceneryControls();
       resetBgPosition();
     };
     const del = document.createElement('button');
@@ -265,6 +268,7 @@ function resetBgPosition() {
 }
 
 // ---------------------------------------------------------------- scenery layers
+const NIGHT_BG = '#5e5c64';
 function renderSceneryControls() {
   const box = $('sceneryLayers');
   box.innerHTML = '';
@@ -297,14 +301,16 @@ function renderSceneryControls() {
       body.append(lab);
     }
     if (key === 'stars') {
-      const lab = document.createElement('label');
-      lab.className = 'check';
-      const ns = document.createElement('input');
-      ns.type = 'checkbox'; ns.checked = L.nightSky; ns.autocomplete = 'off';
-      ns.addEventListener('change', () => { L.nightSky = ns.checked; designer.changed(); });
-      lab.append(ns, document.createTextNode(' Night sky'));
-      lab.title = 'Fill behind the stars with a dark sky so white stars glow';
-      body.append(lab);
+      const night = document.createElement('button');
+      night.className = 'small';
+      night.textContent = 'Set Background to Night';
+      night.title = `Set the background color to ${NIGHT_BG}`;
+      night.addEventListener('click', () => {
+        designer.bg.color = NIGHT_BG;
+        $('bgColor').value = NIGHT_BG;
+        designer.changed();
+      });
+      body.append(night);
     }
     const shuffle = document.createElement('button');
     shuffle.className = 'small';
@@ -495,6 +501,14 @@ function busy(text) {
 function alertMsg(msg) { $('stlStatus').textContent = msg; }
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
+/** File-name base from the project name ("My Ornament!" → "my-ornament"), or "lithosphere". */
+function fileBase() {
+  const slug = $('projectName').value.trim().toLowerCase().replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  return slug || 'lithosphere';
+}
+$('projectName').addEventListener('input', () => markDirty());
+
 function download(blob, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -520,7 +534,7 @@ $('btnExportStl').addEventListener('click', async () => {
     busy(`Writing STL (${mesh.triangleCount.toLocaleString()} triangles)…`);
     await nextFrame();
     const stl = meshToBinarySTL(mesh);
-    download(new Blob([stl], { type: 'model/stl' }), `lithosphere-${p.model}-${Math.round(p.diameter)}mm.stl`);
+    download(new Blob([stl], { type: 'model/stl' }), `${fileBase()}-${p.model}-${Math.round(p.diameter)}mm.stl`);
     const mb = (stl.byteLength / 1e6).toFixed(1);
     alertMsg(`STL exported: ${mesh.triangleCount.toLocaleString()} triangles, ${mb} MB, built in ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
   } catch (err) {
@@ -533,13 +547,14 @@ $('btnExportStl').addEventListener('click', async () => {
 
 $('btnExportPng').addEventListener('click', () => {
   designer.renderSource();
-  designer.source.toBlob((b) => download(b, 'lithosphere-design.png'), 'image/png');
+  designer.source.toBlob((b) => download(b, `${fileBase()}-design.png`), 'image/png');
 });
 
 // ---------------------------------------------------------------- save / load
 function serialise() {
   return {
     app: 'lithospheres', version: 1,
+    name: $('projectName').value.trim(),
     params: readParams(),
     roundOnSphere: designer.roundOnSphere,
     bg: {
@@ -565,6 +580,7 @@ async function deserialise(data) {
     bumpId(l.id);
     library.push({ ...l, img: await loadImage(l.src) });
   }
+  $('projectName').value = typeof data.name === 'string' ? data.name : '';
   writeParams(data.params || {});
   designer.roundOnSphere = data.roundOnSphere !== false;
   $('roundOnSphere').checked = designer.roundOnSphere;
@@ -577,7 +593,8 @@ async function deserialise(data) {
   designer.bg.wrap = data.bg?.wrap !== false;
   designer.bands = { ...DEFAULT_BANDS };
   designer.layers = defaultLayers();
-  for (const k of LAYER_ORDER) Object.assign(designer.layers[k], data.bg?.layers?.[k] || {});
+  // Projects saved before scenery layers existed keep them off.
+  for (const k of LAYER_ORDER) Object.assign(designer.layers[k], data.bg?.layers?.[k] || { on: false });
   renderSceneryControls();
   if (data.bg?.bands) for (const k of BAND_KEYS) if (typeof data.bg.bands[k] === 'number') designer.bands[k] = data.bg.bands[k];
   $('bgZoom').value = designer.bg.zoom;
@@ -614,7 +631,7 @@ async function deserialise(data) {
 }
 
 $('btnSaveProject').addEventListener('click', () => {
-  download(new Blob([JSON.stringify(serialise())], { type: 'application/json' }), 'lithosphere-project.json');
+  download(new Blob([JSON.stringify(serialise())], { type: 'application/json' }), `${fileBase()}.json`);
   unsaved = false;
   writeAutosave();
 });
@@ -635,6 +652,8 @@ $('projectFile').addEventListener('change', async (e) => {
     if (unsaved && !confirm('Opening a project replaces your current design, which has unsaved changes. Continue?')) return;
     restoring = true;
     await deserialise(JSON.parse(await f.text()));
+    // Older files have no name: take it from the file name.
+    if (!$('projectName').value) $('projectName').value = f.name.replace(/\.json$/i, '');
     restoring = false;
     unsaved = false;
     writeAutosave();

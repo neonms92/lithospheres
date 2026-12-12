@@ -23,7 +23,7 @@ export class Designer extends EventTarget {
     this.source.height = SRC_H;
     this.sctx = this.source.getContext('2d', { willReadFrequently: true });
 
-    this.bg = { color: '#ffffff', image: null, src: null, libId: null, fit: 'cover', offsetX: 0, offsetY: 0, zoom: 1, wrap: true };
+    this.bg = { color: '#5e5c64', image: null, src: null, libId: null, fit: 'cover', offsetX: 0, offsetY: 0, zoom: 1, wrap: true };
     // Background borders, as fractions of the height, top to bottom:
     // solid colour above cutTop, image fades in until fadeTop, fades out from fadeBottom, solid below cutBottom.
     this.bands = { ...DEFAULT_BANDS };
@@ -360,11 +360,11 @@ export class Designer extends EventTarget {
     return [((e.clientX - r.left) / r.width) * SRC_W, ((e.clientY - r.top) / r.height) * SRC_H];
   }
 
-  _handleAt(px, py) {
+  _handleAt(px, py, touch = false) {
     const it = this.selected;
     if (!it) return null;
     const k = this.display.getBoundingClientRect().width / SRC_W; // source px → css px
-    const tol = HANDLE / k;
+    const tol = (touch ? HANDLE * 2 : HANDLE) / k; // fingers need a bigger target
     const [hw, hh] = this.halfSize(it);
     const near = (pt) => [0, -SRC_W, SRC_W].some((s) => Math.hypot(pt[0] + s - px, pt[1] - py) < tol);
     if (near(this.toSource(it, hw, hh))) return 'scale';
@@ -398,11 +398,70 @@ export class Designer extends EventTarget {
     this.dispatchEvent(new Event('bgedit'));
   }
 
+  /**
+   * Two-finger gesture. On a circle or text (the one being dragged, or the one under the fingers)
+   * it scales, rotates and moves that item; on empty space it zooms and pans the background image.
+   */
+  _startPinch([a, b]) {
+    const d0 = this._drag;
+    const [mx, my] = this._toSourcePoint({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 });
+    let it = d0?.item || this.hitTest(mx, my);
+    if (!it) {
+      const [ax, ay] = this._toSourcePoint(a), [bx, by] = this._toSourcePoint(b);
+      it = this.hitTest(ax, ay) || this.hitTest(bx, by);
+    }
+    this._drag = null;
+    const g = this._gesture(a, b);
+    if (it) {
+      if (it.id !== this.selectedId) this.select(it.id);
+      this._pinch = { kind: 'item', item: it, g, size: it.size, rot: it.rotation || 0, x: it.x, y: it.y };
+    } else if (this.bg.image) {
+      this._pinch = { kind: 'bg', last: g };
+    } else {
+      this._pinch = { kind: 'none' };
+    }
+  }
+
+  _gesture(a, b) {
+    const [mx, my] = this._toSourcePoint({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 });
+    return {
+      dist: Math.max(Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY), 1),
+      angle: Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX),
+      mx, my,
+    };
+  }
+
+  _movePinch([a, b]) {
+    const p = this._pinch;
+    const g = this._gesture(a, b);
+    if (p.kind === 'item') {
+      const it = p.item;
+      it.size = Math.max(8, Math.min(p.size * (g.dist / p.g.dist), SRC_H * 2));
+      let deg = p.rot + ((g.angle - p.g.angle) * 180) / Math.PI;
+      it.rotation = ((((deg + 180) % 360) + 360) % 360) - 180;
+      it.x = ((p.x + g.mx - p.g.mx) % SRC_W + SRC_W) % SRC_W;
+      it.y = Math.min(Math.max(p.y + g.my - p.g.my, 0), SRC_H);
+      this.changed();
+      this.dispatchEvent(new Event('itemedit'));
+    } else if (p.kind === 'bg') {
+      this.bg.offsetX += g.mx - p.last.mx;
+      this.bg.offsetY += g.my - p.last.my;
+      this.zoomBackground(g.dist / p.last.dist, g.mx, g.my); // also redraws
+      p.last = g;
+    }
+  }
+
   _bindPointer() {
     const c = this.display;
+    // Active pointers (for two-finger pinch): id -> pointer event.
+    const pts = new Map();
     c.addEventListener('pointerdown', (e) => {
+      pts.set(e.pointerId, e);
+      c.setPointerCapture(e.pointerId);
+      if (pts.size === 2) { this._startPinch([...pts.values()]); return; }
+      if (pts.size > 2 || this._pinch) return;
       const [px, py] = this._toSourcePoint(e);
-      const handle = this._handleAt(px, py);
+      const handle = this._handleAt(px, py, e.pointerType !== 'mouse');
       const band = handle ? null : this._bandAt(px, py, true) || (!this.hitTest(px, py) && this._bandAt(px, py, false));
       if (band) {
         c.setPointerCapture(e.pointerId);
@@ -429,6 +488,8 @@ export class Designer extends EventTarget {
       };
     });
     c.addEventListener('pointermove', (e) => {
+      if (pts.has(e.pointerId)) pts.set(e.pointerId, e);
+      if (this._pinch) { if (pts.size >= 2) this._movePinch([...pts.values()]); return; }
       const [px, py] = this._toSourcePoint(e);
       const d = this._drag;
       if (!d) {
@@ -471,7 +532,12 @@ export class Designer extends EventTarget {
       this.changed();
       this.dispatchEvent(new Event('itemedit'));
     });
-    const end = () => { this._drag = null; };
+    const end = (e) => {
+      pts.delete(e.pointerId);
+      this._drag = null;
+      // Stay in pinch mode until every finger lifts, so the last finger doesn't start a drag.
+      if (pts.size === 0) this._pinch = null;
+    };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
     c.addEventListener('wheel', (e) => {

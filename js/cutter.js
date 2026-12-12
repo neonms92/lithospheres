@@ -124,17 +124,40 @@ export class CircleCutter {
 
   _bind() {
     let drag = null;
+    const pts = new Map(); // active pointers, for two-finger pinch
+    const pinchState = () => {
+      const [a, b] = [...pts.values()];
+      const [ax, ay] = this._imgPoint(a), [bx, by] = this._imgPoint(b);
+      return { dist: Math.max(Math.hypot(bx - ax, by - ay), 1), mx: (ax + bx) / 2, my: (ay + by) / 2 };
+    };
     this.canvas.addEventListener('pointerdown', (e) => {
+      pts.set(e.pointerId, e);
+      this.canvas.setPointerCapture(e.pointerId);
+      if (pts.size === 2) {
+        // Pinch: spread or squeeze to resize the circle, move both fingers to move it.
+        drag = { mode: 'pinch', g: pinchState(), r: this.crop.r, cx: this.crop.cx, cy: this.crop.cy };
+        return;
+      }
+      if (pts.size > 2 || drag?.mode === 'pinch') return;
       const [x, y] = this._imgPoint(e);
       const { cx, cy, r } = this.crop;
       const d = Math.hypot(x - cx, y - cy);
-      const edgeTol = 12 / this.scale;
-      this.canvas.setPointerCapture(e.pointerId);
+      const edgeTol = (e.pointerType === 'mouse' ? 12 : 24) / this.scale;
       if (Math.abs(d - r) < edgeTol) drag = { mode: 'resize' };
       else if (d < r) drag = { mode: 'move', dx: x - cx, dy: y - cy };
       else { this.crop.cx = x; this.crop.cy = y; drag = { mode: 'move', dx: 0, dy: 0 }; this._draw(); }
     });
     this.canvas.addEventListener('pointermove', (e) => {
+      if (pts.has(e.pointerId)) pts.set(e.pointerId, e);
+      if (drag?.mode === 'pinch') {
+        if (pts.size < 2) return;
+        const g = pinchState();
+        this.crop.r = Math.max(8, drag.r * (g.dist / drag.g.dist));
+        this.crop.cx = drag.cx + g.mx - drag.g.mx;
+        this.crop.cy = drag.cy + g.my - drag.g.my;
+        this._draw();
+        return;
+      }
       const [x, y] = this._imgPoint(e);
       const { cx, cy, r } = this.crop;
       if (!drag) {
@@ -146,7 +169,10 @@ export class CircleCutter {
       else this.crop.r = Math.max(8, Math.hypot(x - cx, y - cy));
       this._draw();
     });
-    const end = () => (drag = null);
+    const end = (e) => {
+      pts.delete(e.pointerId);
+      if (drag?.mode !== 'pinch' || pts.size === 0) drag = null;
+    };
     this.canvas.addEventListener('pointerup', end);
     this.canvas.addEventListener('pointercancel', end);
     this.canvas.addEventListener('wheel', (e) => {
