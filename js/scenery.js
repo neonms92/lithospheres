@@ -3,10 +3,10 @@
 // drawn again on the other side.
 
 export const LAYER_DEFS = {
-  stars: { label: 'Starbursts', defaults: { on: false, color: '#ffffff', amount: 40, size: 60, nightSky: true, seed: 11 } },
-  mountains: { label: 'Under mountains', defaults: { on: false, color: '#111111', amount: 9, size: 45, seed: 23 } },
-  forest: { label: 'Under forest', defaults: { on: false, color: '#000000', amount: 45, size: 30, seed: 37 } },
-  snow: { label: 'Under snowflakes', defaults: { on: false, color: '#ffffff', amount: 18, size: 50, seed: 51 } },
+  stars: { label: 'Starbursts', defaults: { on: true, color: '#ffffff', amount: 40, size: 60, seed: 11 } },
+  mountains: { label: 'Under mountains', defaults: { on: true, color: '#111111', amount: 9, size: 45, seed: 23 } },
+  forest: { label: 'Under forest', defaults: { on: true, color: '#000000', amount: 24, size: 30, seed: 37 } },
+  snow: { label: 'Under snowflakes', defaults: { on: true, color: '#ffffff', amount: 18, size: 50, seed: 51 } },
 };
 export const LAYER_ORDER = ['stars', 'mountains', 'forest', 'snow'];
 
@@ -142,7 +142,7 @@ function mix(a, b, t) {
 
 /**
  * An angular, seamless mountain range: straight slopes between jittered peaks and valleys.
- * Returns { points: [[x, y]...] covering x in [0, W] (inclusive), peaks: [[x, y]...] }.
+ * Returns [[x, y, isPeak]...], sorted by x, covering x in [-W/2, 1.5W].
  */
 function range(seed, peaks, W, baseY, amp) {
   const r = rng(seed);
@@ -163,9 +163,11 @@ function range(seed, peaks, W, baseY, amp) {
     const t = 0.35 + 0.3 * r();
     pts.push([a[0] + (bx - a[0]) * t, a[1] + (b[1] - a[1]) * t + amp * 0.08 * (r() - 0.5), false]);
   }
+  // Normalise into one period, sorted, so the outline never doubles back at the seam.
+  const one = pts.map(([x, y, p]) => [((x % W) + W) % W, y, p]).sort((p1, p2) => p1[0] - p2[0]);
   // Wrap: shift copies so the outline covers 0..W seamlessly.
-  const all = [...pts.map(([x, y, p]) => [x - W, y, p]), ...pts, ...pts.map(([x, y, p]) => [x + W, y, p])];
-  return { points: all.filter(([x], i) => x >= -W * 0.5 && x <= W * 1.5), peaks: all.filter((q) => q[2]) };
+  const all = [...one.map(([x, y, p]) => [x - W, y, p]), ...one, ...one.map(([x, y, p]) => [x + W, y, p])];
+  return all.filter(([x]) => x >= -W * 0.5 && x <= W * 1.5);
 }
 
 /**
@@ -179,14 +181,6 @@ export function drawScenery(ctx, layers, W, H, stretchAt) {
 
   if (L.stars?.on) {
     const s = L.stars;
-    if (s.nightSky) {
-      const g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, '#000000');
-      g.addColorStop(0.7, '#1c1c1c');
-      g.addColorStop(1, '#4a4a4a');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
-    }
     const r = rng(s.seed);
     for (const { x, y } of scatter(r, s.amount, W, H * 0.05, H * 0.8)) {
       const rad = s.size * (0.45 + 0.55 * Math.pow(r(), 1.6));
@@ -203,13 +197,10 @@ export function drawScenery(ctx, layers, W, H, stretchAt) {
     const amp = (m.size / 100) * H;
     const baseY = H * 0.75; // raised a quarter of the height; solid below
     const snow = '#f4f4f4';
-    // A lighter, taller far range behind a darker near one; both opaque.
-    const ranges = [
-      { seed: m.seed, peaks: m.amount * 0.7, scale: 1, color: mix(m.color, '#ffffff', 0.4) },
-      { seed: m.seed + 99, peaks: m.amount, scale: 0.65, color: m.color },
-    ];
+    // A single, lighter range (opaque, so it hides the stars behind it).
+    const ranges = [{ seed: m.seed, peaks: m.amount * 0.7, scale: 1, color: mix(m.color, '#ffffff', 0.4) }];
     for (const rg of ranges) {
-      const { points, peaks } = range(rg.seed, rg.peaks, W, baseY, amp * rg.scale);
+      const points = range(rg.seed, rg.peaks, W, baseY, amp * rg.scale);
       const outline = () => {
         ctx.beginPath();
         ctx.moveTo(points[0][0], H);
@@ -220,27 +211,43 @@ export function drawScenery(ctx, layers, W, H, stretchAt) {
       ctx.fillStyle = rg.color;
       outline();
       ctx.fill();
-      // Snowcaps: the top of each peak, clipped to the mountain, with a jagged snowline.
+      // Snowcaps: the top of each peak, clipped to the mountain.
       ctx.save();
       outline();
       ctx.clip();
       ctx.fillStyle = snow;
       const rr = rng(rg.seed + 7);
-      for (const [px, py] of peaks) {
-        const depth = (baseY - py) * 0.3;
-        const half = depth * 2.2;
-        ctx.beginPath();
-        ctx.moveTo(px - half, py - 2);
-        ctx.lineTo(px + half, py - 2);
-        const steps = 6;
-        for (let k = steps; k >= 0; k--) {
-          const x = px - half + (2 * half * k) / steps;
-          const y = py + depth * (k % 2 ? 0.65 : 1) * (0.85 + 0.3 * rr()) * (1 - Math.abs(x - px) / (half * 1.6));
-          ctx.lineTo(x, y);
+      // Walk down the ridge from point j (direction dir) to height y, or to the valley floor
+      // if the ridge climbs again first. Returns the last ridge index and the snowline point.
+      const cross = (j, dir, y) => {
+        let k = j;
+        while (true) {
+          const n = points[k + dir];
+          if (!n) return { k, x: points[k][0], y: points[k][1] };
+          if (n[1] < points[k][1]) return { k, x: points[k][0], y: points[k][1] }; // climbing: valley
+          if (n[1] >= y) {
+            const [x0, y0] = points[k];
+            return { k, x: x0 + ((n[0] - x0) * (y - y0)) / (n[1] - y0 || 1), y };
+          }
+          k += dir;
         }
+      };
+      points.forEach(([px, py, isPeak], j) => {
+        if (!isPeak) return;
+        const depth = (baseY - py) * 0.45 * (0.85 + 0.3 * rr());
+        const L0 = cross(j, -1, py + depth), R0 = cross(j, 1, py + depth);
+        const d = Math.min(L0.y, R0.y) - py; // keep the M within this peak
+        ctx.beginPath();
+        ctx.moveTo(L0.x, L0.y);
+        for (let k = L0.k; k <= R0.k; k++) ctx.lineTo(points[k][0], points[k][1] - 2);
+        ctx.lineTo(R0.x, R0.y);
+        // The snowline: an "M", low down both ridges and in the middle, notched up in between.
+        ctx.lineTo(px + (R0.x - px) * 0.3, py + d * 0.4);
+        ctx.lineTo(px, py + d * 0.75);
+        ctx.lineTo(px - (px - L0.x) * 0.3, py + d * 0.4);
         ctx.closePath();
         ctx.fill();
-      }
+      });
       ctx.restore();
     }
   }
