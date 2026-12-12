@@ -1,4 +1,4 @@
-import { Designer, SRC_W, SRC_H, newId, bumpId } from './editor.js';
+import { Designer, SRC_W, SRC_H, newId, bumpId, DEFAULT_BANDS, BAND_KEYS } from './editor.js';
 import { CircleCutter, renderCircle } from './cutter.js';
 import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { SpherePreview } from './preview.js';
@@ -186,6 +186,7 @@ $('bgClear').addEventListener('click', () => { designer.bg.image = null; designe
 $('bgZoom').addEventListener('input', (e) => designer.zoomBackground(+e.target.value / (designer.bg.zoom || 1)));
 $('bgWrap').addEventListener('change', (e) => { designer.bg.wrap = e.target.checked; designer.changed(); });
 $('bgReset').addEventListener('click', () => resetBgPosition());
+$('bgBandsReset').addEventListener('click', () => { designer.bands = { ...DEFAULT_BANDS }; designer.changed(); });
 designer.addEventListener('bgedit', () => { $('bgZoom').value = designer.bg.zoom; });
 function resetBgPosition() {
   Object.assign(designer.bg, { offsetX: 0, offsetY: 0, zoom: 1 });
@@ -413,6 +414,7 @@ function serialise() {
     bg: {
       color: designer.bg.color, fit: designer.bg.fit, libId: designer.bg.libId,
       offsetX: designer.bg.offsetX, offsetY: designer.bg.offsetY, zoom: designer.bg.zoom, wrap: designer.bg.wrap,
+      bands: { ...designer.bands },
     },
     library: library.map(({ id, name, src }) => ({ id, name, src })),
     items: designer.items.map((it) => {
@@ -441,6 +443,8 @@ async function deserialise(data) {
   designer.bg.offsetY = data.bg?.offsetY || 0;
   designer.bg.zoom = data.bg?.zoom || 1;
   designer.bg.wrap = data.bg?.wrap !== false;
+  designer.bands = { ...DEFAULT_BANDS };
+  if (data.bg?.bands) for (const k of BAND_KEYS) if (typeof data.bg.bands[k] === 'number') designer.bands[k] = data.bg.bands[k];
   $('bgZoom').value = designer.bg.zoom;
   $('bgWrap').checked = designer.bg.wrap;
   designer.bg.image = library.find((l) => l.id === designer.bg.libId)?.img || null;
