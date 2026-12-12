@@ -19,7 +19,7 @@ export class Designer extends EventTarget {
     this.source.height = SRC_H;
     this.sctx = this.source.getContext('2d', { willReadFrequently: true });
 
-    this.bg = { color: '#ffffff', image: null, src: null, libId: null, fit: 'cover' };
+    this.bg = { color: '#ffffff', image: null, src: null, libId: null, fit: 'cover', offsetX: 0, offsetY: 0, zoom: 1, wrap: true };
     this.items = [];
     this.selectedId = null;
     this.roundOnSphere = true;
@@ -144,18 +144,44 @@ export class Designer extends EventTarget {
     ctx.fillStyle = this.bg.color;
     ctx.fillRect(0, 0, SRC_W, SRC_H);
     if (this.bg.image) {
-      const img = this.bg.image;
-      const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
-      if (this.bg.fit === 'stretch') {
-        ctx.drawImage(img, 0, 0, SRC_W, SRC_H);
-      } else {
-        const s = this.bg.fit === 'contain' ? Math.min(SRC_W / iw, SRC_H / ih) : Math.max(SRC_W / iw, SRC_H / ih);
-        const w = iw * s, h = ih * s;
-        ctx.drawImage(img, (SRC_W - w) / 2, (SRC_H - h) / 2, w, h);
+      const { x, y, w, h } = this.bgRect();
+      // Optionally repeat horizontally so a shifted background still wraps all the way round.
+      const reps = this.bg.wrap ? Math.ceil(SRC_W / w) + 1 : 0;
+      for (let k = -reps; k <= reps; k++) {
+        const dx = x + k * w;
+        if (dx + w < 0 || dx > SRC_W) continue;
+        ctx.drawImage(this.bg.image, dx, y, w, h);
       }
     }
     for (const it of this.items) this._drawItem(ctx, it);
     ctx.restore();
+  }
+
+  /** Where the background image is drawn (source px), after fit, zoom and shift. */
+  bgRect() {
+    const img = this.bg.image;
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    let w, h;
+    if (this.bg.fit === 'stretch') { w = SRC_W; h = SRC_H; }
+    else {
+      const s = this.bg.fit === 'contain' ? Math.min(SRC_W / iw, SRC_H / ih) : Math.max(SRC_W / iw, SRC_H / ih);
+      w = iw * s; h = ih * s;
+    }
+    const z = this.bg.zoom || 1;
+    w *= z; h *= z;
+    return { x: SRC_W / 2 + (this.bg.offsetX || 0) - w / 2, y: SRC_H / 2 + (this.bg.offsetY || 0) - h / 2, w, h };
+  }
+
+  /** Zoom the background about a source-space point, keeping that point fixed. */
+  zoomBackground(factor, px = SRC_W / 2, py = SRC_H / 2) {
+    const z0 = this.bg.zoom || 1;
+    const z1 = Math.min(Math.max(z0 * factor, 0.1), 10);
+    const cx = SRC_W / 2 + this.bg.offsetX, cy = SRC_H / 2 + this.bg.offsetY;
+    this.bg.offsetX = px - (px - cx) * (z1 / z0) - SRC_W / 2;
+    this.bg.offsetY = py - (py - cy) * (z1 / z0) - SRC_H / 2;
+    this.bg.zoom = z1;
+    this.changed();
+    this.dispatchEvent(new Event('bgedit'));
   }
 
   _drawItem(ctx, it) {
@@ -294,7 +320,16 @@ export class Designer extends EventTarget {
       const [px, py] = this._toSourcePoint(e);
       const handle = this._handleAt(px, py);
       const it = handle ? this.selected : this.hitTest(px, py);
-      if (!it) { this.select(null); return; }
+      if (!it) {
+        this.select(null);
+        if (this.bg.image) {
+          // Dragging empty space shifts the background image.
+          c.setPointerCapture(e.pointerId);
+          this._drag = { mode: 'pan', startX: px, startY: py, ox: this.bg.offsetX, oy: this.bg.offsetY };
+          c.style.cursor = 'grabbing';
+        }
+        return;
+      }
       if (it.id !== this.selectedId) this.select(it.id);
       c.setPointerCapture(e.pointerId);
       const [lx, ly] = this.toLocal(it, px, py);
@@ -308,7 +343,14 @@ export class Designer extends EventTarget {
       const d = this._drag;
       if (!d) {
         const h = this._handleAt(px, py);
-        c.style.cursor = h === 'scale' ? 'nwse-resize' : h === 'rotate' ? 'grab' : this.hitTest(px, py) ? 'move' : 'default';
+        c.style.cursor = h === 'scale' ? 'nwse-resize' : h === 'rotate' ? 'grab' : this.hitTest(px, py) ? 'move' : this.bg.image ? 'grab' : 'default';
+        return;
+      }
+      if (d.mode === 'pan') {
+        this.bg.offsetX = d.ox + (px - d.startX);
+        this.bg.offsetY = d.oy + (py - d.startY);
+        this.changed();
+        this.dispatchEvent(new Event('bgedit'));
         return;
       }
       const it = d.item;
@@ -336,9 +378,15 @@ export class Designer extends EventTarget {
     c.addEventListener('pointercancel', end);
     c.addEventListener('wheel', (e) => {
       const it = this.selected;
-      if (!it) return;
       const [px, py] = this._toSourcePoint(e);
-      if (this.hitTest(px, py) !== it) return;
+      if (!it || this.hitTest(px, py) !== it) {
+        // Scrolling over empty space zooms the background image around the pointer.
+        if (this.bg.image && !this.hitTest(px, py)) {
+          e.preventDefault();
+          this.zoomBackground(Math.exp(-e.deltaY * 0.001), px, py);
+        }
+        return;
+      }
       e.preventDefault();
       it.size = Math.max(8, Math.min(it.size * Math.exp(-e.deltaY * 0.001), SRC_H * 2));
       this.changed();

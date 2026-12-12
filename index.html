@@ -38,7 +38,7 @@
           <input type="file" id="imageUpload" accept="image/*" multiple hidden>
           <span>Upload images…</span>
         </label>
-        <p class="hint">Click a thumbnail to cut a circle from it, or use it as the background.</p>
+        <p class="hint">Or paste an image anywhere on the page (Ctrl/Cmd+V). Click a thumbnail to cut a circle from it, or use it as the background.</p>
         <div id="library" class="library"></div>
       </section>
 
@@ -54,7 +54,13 @@
             </select>
           </label>
         </div>
+        <label>Zoom <input type="range" id="bgZoom" min="0.1" max="5" step="0.01" value="1"></label>
         <div class="row">
+          <label class="check" title="Repeat the image left/right so it covers the whole sphere when shifted"><input type="checkbox" id="bgWrap" checked> Repeat around sphere</label>
+        </div>
+        <p class="hint">Drag empty space on the design to shift the background; scroll there to zoom it.</p>
+        <div class="row">
+          <button id="bgReset" class="small">Reset position</button>
           <button id="bgClear" class="small">Remove background image</button>
         </div>
       </section>
