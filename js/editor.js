@@ -23,7 +23,7 @@ export class Designer extends EventTarget {
     this.source.height = SRC_H;
     this.sctx = this.source.getContext('2d', { willReadFrequently: true });
 
-    this.bg = { color: '#ffffff', image: null, src: null, libId: null, fit: 'cover', offsetX: 0, offsetY: 0, zoom: 1, wrap: true };
+    this.bg = { color: '#5e5c64', image: null, src: null, libId: null, fit: 'cover', offsetX: 0, offsetY: 0, zoom: 1, wrap: true };
     // Background borders, as fractions of the height, top to bottom:
     // solid colour above cutTop, image fades in until fadeTop, fades out from fadeBottom, solid below cutBottom.
     this.bands = { ...DEFAULT_BANDS };
