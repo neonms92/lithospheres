@@ -1,0 +1,348 @@
+// The 2D design ("lithophane source") editor.
+// The source is an equirectangular image (2:1) that wraps once around the sphere.
+
+export const SRC_W = 2048;
+export const SRC_H = 1024;
+
+let nextId = 1;
+export const newId = () => nextId++;
+export const bumpId = (n) => { nextId = Math.max(nextId, n + 1); };
+
+const HANDLE = 14; // handle size in display px
+
+export class Designer extends EventTarget {
+  constructor(displayCanvas) {
+    super();
+    this.display = displayCanvas;
+    this.source = document.createElement('canvas');
+    this.source.width = SRC_W;
+    this.source.height = SRC_H;
+    this.sctx = this.source.getContext('2d', { willReadFrequently: true });
+
+    this.bg = { color: '#ffffff', image: null, src: null, libId: null, fit: 'cover' };
+    this.items = [];
+    this.selectedId = null;
+    this.roundOnSphere = true;
+    this.guides = { theta0: 0, theta1: Math.PI, collarTop: -1, collarBottom: 10 };
+    this.grayscale = false;
+
+    this._dirty = true;
+    this._drag = null;
+    this._bindPointer();
+    new ResizeObserver(() => this.redrawDisplay()).observe(this.display);
+  }
+
+  // ---------- model helpers ----------
+  get selected() { return this.items.find((i) => i.id === this.selectedId) || null; }
+
+  select(id) {
+    this.selectedId = id;
+    this.redrawDisplay();
+    this.dispatchEvent(new Event('selection'));
+  }
+
+  addItem(item) {
+    this.items.push(item);
+    this.selectedId = item.id;
+    this.changed();
+    this.dispatchEvent(new Event('selection'));
+  }
+
+  removeItem(id) {
+    this.items = this.items.filter((i) => i.id !== id);
+    if (this.selectedId === id) this.selectedId = null;
+    this.changed();
+    this.dispatchEvent(new Event('selection'));
+  }
+
+  moveItem(id, delta) {
+    const i = this.items.findIndex((x) => x.id === id);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= this.items.length) return;
+    [this.items[i], this.items[j]] = [this.items[j], this.items[i]];
+    this.changed();
+    this.dispatchEvent(new Event('selection'));
+  }
+
+  /** Call after any change to the design. Re-renders source and notifies listeners. */
+  changed() {
+    this.renderSource();
+    this.redrawDisplay();
+    this.dispatchEvent(new Event('change'));
+  }
+
+  // ---------- geometry of items ----------
+  /** Horizontal stretch at a given y so shapes stay round once wrapped onto the sphere. */
+  stretchAt(y) {
+    if (!this.roundOnSphere) return 1;
+    const lat = (0.5 - y / SRC_H) * Math.PI;
+    return Math.min(1 / Math.max(Math.cos(lat), 1e-3), 4);
+  }
+
+  /** Unrotated, unstretched half extents of an item in source px. */
+  halfSize(item) {
+    if (item.type === 'circle') return [item.size / 2, item.size / 2];
+    if (item.type === 'text') {
+      const m = this._measureText(item);
+      return [m.w / 2, m.h / 2];
+    }
+    return [0, 0];
+  }
+
+  _font(item) { return `${item.italic ? 'italic ' : ''}${item.weight} ${item.size}px "${item.font}", sans-serif`; }
+
+  _measureText(item) {
+    const ctx = this.sctx;
+    ctx.save();
+    ctx.font = this._font(item);
+    const lines = item.text.split('\n');
+    const lh = item.size * (item.lineHeight || 1.15);
+    let w = 0;
+    for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
+    ctx.restore();
+    const pad = (item.stroke || 0) + item.size * 0.1;
+    return { w: Math.max(w, item.size * 0.5) + pad * 2, h: lh * lines.length + pad * 2, lines, lh };
+  }
+
+  /** Convert a source-space point into an item's local (unrotated, unstretched) coordinates. */
+  toLocal(item, px, py) {
+    let best = null;
+    for (const shift of [0, -SRC_W, SRC_W]) {
+      const dx = (px + shift - item.x) / this.stretchAt(item.y);
+      const dy = py - item.y;
+      const a = (-item.rotation * Math.PI) / 180;
+      const lx = dx * Math.cos(a) - dy * Math.sin(a);
+      const ly = dx * Math.sin(a) + dy * Math.cos(a);
+      if (!best || Math.hypot(lx, ly) < Math.hypot(best[0], best[1])) best = [lx, ly];
+    }
+    return best;
+  }
+
+  /** Local item coordinates → source coordinates. */
+  toSource(item, lx, ly) {
+    const a = (item.rotation * Math.PI) / 180;
+    const x = lx * Math.cos(a) - ly * Math.sin(a);
+    const y = lx * Math.sin(a) + ly * Math.cos(a);
+    return [item.x + x * this.stretchAt(item.y), item.y + y];
+  }
+
+  hitTest(px, py) {
+    for (let k = this.items.length - 1; k >= 0; k--) {
+      const it = this.items[k];
+      const [lx, ly] = this.toLocal(it, px, py);
+      const [hw, hh] = this.halfSize(it);
+      if (it.type === 'circle' ? Math.hypot(lx, ly) <= hw : Math.abs(lx) <= hw && Math.abs(ly) <= hh) return it;
+    }
+    return null;
+  }
+
+  // ---------- rendering ----------
+  renderSource() {
+    const ctx = this.sctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = this.bg.color;
+    ctx.fillRect(0, 0, SRC_W, SRC_H);
+    if (this.bg.image) {
+      const img = this.bg.image;
+      const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+      if (this.bg.fit === 'stretch') {
+        ctx.drawImage(img, 0, 0, SRC_W, SRC_H);
+      } else {
+        const s = this.bg.fit === 'contain' ? Math.min(SRC_W / iw, SRC_H / ih) : Math.max(SRC_W / iw, SRC_H / ih);
+        const w = iw * s, h = ih * s;
+        ctx.drawImage(img, (SRC_W - w) / 2, (SRC_H - h) / 2, w, h);
+      }
+    }
+    for (const it of this.items) this._drawItem(ctx, it);
+    ctx.restore();
+  }
+
+  _drawItem(ctx, it) {
+    const [hw] = this.halfSize(it);
+    const sx = this.stretchAt(it.y);
+    // Draw up to three copies so items crossing the left/right edge wrap around the seam.
+    const reach = Math.hypot(...this.halfSize(it)) * sx;
+    for (const shift of [0, -SRC_W, SRC_W]) {
+      const cx = it.x + shift;
+      if (cx + reach < 0 || cx - reach > SRC_W) continue;
+      ctx.save();
+      ctx.translate(cx, it.y);
+      ctx.scale(sx, 1);
+      ctx.rotate((it.rotation * Math.PI) / 180);
+      ctx.globalAlpha = it.opacity ?? 1;
+      if (it.type === 'circle') {
+        ctx.drawImage(it.canvas, -hw, -hw, hw * 2, hw * 2);
+      } else if (it.type === 'text') {
+        this._drawText(ctx, it);
+      }
+      ctx.restore();
+    }
+  }
+
+  _drawText(ctx, it) {
+    const m = this._measureText(it);
+    ctx.font = this._font(it);
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = it.align || 'center';
+    const x = ctx.textAlign === 'left' ? -m.w / 2 + it.size * 0.1 + (it.stroke || 0)
+      : ctx.textAlign === 'right' ? m.w / 2 - it.size * 0.1 - (it.stroke || 0) : 0;
+    const top = -((m.lines.length - 1) * m.lh) / 2;
+    m.lines.forEach((line, i) => {
+      const y = top + i * m.lh;
+      if (it.stroke > 0) {
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = it.stroke * 2;
+        ctx.strokeStyle = it.strokeColor || '#000000';
+        ctx.strokeText(line, x, y);
+      }
+      ctx.fillStyle = it.color;
+      ctx.fillText(line, x, y);
+    });
+  }
+
+  redrawDisplay() {
+    if (this._raf) return;
+    this._raf = requestAnimationFrame(() => { this._raf = null; this._paintDisplay(); });
+  }
+
+  _paintDisplay() {
+    const c = this.display;
+    const dpr = window.devicePixelRatio || 1;
+    const cw = c.clientWidth, ch = c.clientHeight;
+    if (!cw || !ch) return;
+    if (c.width !== Math.round(cw * dpr) || c.height !== Math.round(ch * dpr)) {
+      c.width = Math.round(cw * dpr);
+      c.height = Math.round(ch * dpr);
+    }
+    const ctx = c.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.filter = this.grayscale ? 'grayscale(1)' : 'none';
+    ctx.drawImage(this.source, 0, 0, c.width, c.height);
+    ctx.filter = 'none';
+    const k = c.width / SRC_W; // source px → canvas px
+    ctx.scale(k, k);
+
+    // Openings (not printed) and solid collars.
+    const yOf = (theta) => (theta / Math.PI) * SRC_H;
+    const g = this.guides;
+    ctx.fillStyle = 'rgba(200, 30, 60, 0.55)';
+    if (g.theta0 > 0) ctx.fillRect(0, 0, SRC_W, yOf(g.theta0));
+    if (g.theta1 < Math.PI) ctx.fillRect(0, yOf(g.theta1), SRC_W, SRC_H - yOf(g.theta1));
+    ctx.fillStyle = 'rgba(40, 40, 40, 0.45)';
+    if (g.collarTop > 0) ctx.fillRect(0, yOf(g.theta0), SRC_W, yOf(g.collarTop) - yOf(g.theta0));
+    if (g.collarBottom < Math.PI) ctx.fillRect(0, yOf(g.collarBottom), SRC_W, yOf(g.theta1) - yOf(g.collarBottom));
+
+    // Guides: equator and front centre line.
+    ctx.lineWidth = 1 / k;
+    ctx.strokeStyle = 'rgba(0, 170, 255, 0.6)';
+    ctx.setLineDash([8 / k, 6 / k]);
+    ctx.beginPath();
+    ctx.moveTo(0, SRC_H / 2); ctx.lineTo(SRC_W, SRC_H / 2);
+    ctx.moveTo(SRC_W / 2, 0); ctx.lineTo(SRC_W / 2, SRC_H);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Selection outline + handles.
+    const it = this.selected;
+    if (it) {
+      const [hw, hh] = this.halfSize(it);
+      const corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => this.toSource(it, x, y));
+      ctx.strokeStyle = '#00aaff';
+      ctx.lineWidth = 2 / k;
+      for (const shift of [0, -SRC_W, SRC_W]) {
+        ctx.beginPath();
+        corners.forEach(([x, y], i) => (i ? ctx.lineTo(x + shift, y) : ctx.moveTo(x + shift, y)));
+        ctx.closePath();
+        ctx.stroke();
+      }
+      const hs = HANDLE / k / dpr;
+      ctx.fillStyle = '#ffffff';
+      // Scale handle (bottom-right) and rotate handle (above top centre).
+      const [sx, sy] = corners[2];
+      ctx.fillRect(sx - hs / 2, sy - hs / 2, hs, hs);
+      ctx.strokeRect(sx - hs / 2, sy - hs / 2, hs, hs);
+      const [rx, ry] = this.toSource(it, 0, -hh - 30 / k / dpr);
+      const [tx, ty] = this.toSource(it, 0, -hh);
+      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(rx, ry); ctx.stroke();
+      ctx.beginPath(); ctx.arc(rx, ry, hs / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+  }
+
+  // ---------- pointer interaction ----------
+  _toSourcePoint(e) {
+    const r = this.display.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * SRC_W, ((e.clientY - r.top) / r.height) * SRC_H];
+  }
+
+  _handleAt(px, py) {
+    const it = this.selected;
+    if (!it) return null;
+    const k = this.display.getBoundingClientRect().width / SRC_W; // source px → css px
+    const tol = HANDLE / k;
+    const [hw, hh] = this.halfSize(it);
+    const near = (pt) => [0, -SRC_W, SRC_W].some((s) => Math.hypot(pt[0] + s - px, pt[1] - py) < tol);
+    if (near(this.toSource(it, hw, hh))) return 'scale';
+    if (near(this.toSource(it, 0, -hh - 30 / k))) return 'rotate';
+    return null;
+  }
+
+  _bindPointer() {
+    const c = this.display;
+    c.addEventListener('pointerdown', (e) => {
+      const [px, py] = this._toSourcePoint(e);
+      const handle = this._handleAt(px, py);
+      const it = handle ? this.selected : this.hitTest(px, py);
+      if (!it) { this.select(null); return; }
+      if (it.id !== this.selectedId) this.select(it.id);
+      c.setPointerCapture(e.pointerId);
+      const [lx, ly] = this.toLocal(it, px, py);
+      this._drag = {
+        mode: handle || 'move', item: it, startX: px, startY: py, ox: it.x, oy: it.y,
+        startSize: it.size, startDist: Math.max(Math.hypot(lx, ly), 1),
+      };
+    });
+    c.addEventListener('pointermove', (e) => {
+      const [px, py] = this._toSourcePoint(e);
+      const d = this._drag;
+      if (!d) {
+        const h = this._handleAt(px, py);
+        c.style.cursor = h === 'scale' ? 'nwse-resize' : h === 'rotate' ? 'grab' : this.hitTest(px, py) ? 'move' : 'default';
+        return;
+      }
+      const it = d.item;
+      if (d.mode === 'move') {
+        let x = d.ox + (px - d.startX);
+        x = ((x % SRC_W) + SRC_W) % SRC_W;
+        it.x = x;
+        it.y = Math.min(Math.max(d.oy + (py - d.startY), 0), SRC_H);
+      } else if (d.mode === 'scale') {
+        const [lx, ly] = this.toLocal(it, px, py);
+        const ratio = Math.hypot(lx, ly) / d.startDist;
+        it.size = Math.max(8, Math.min(d.startSize * ratio, SRC_H * 2));
+      } else if (d.mode === 'rotate') {
+        let dx = px - it.x;
+        if (dx > SRC_W / 2) dx -= SRC_W; else if (dx < -SRC_W / 2) dx += SRC_W;
+        let deg = (Math.atan2(py - it.y, dx / this.stretchAt(it.y)) * 180) / Math.PI + 90;
+        if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+        it.rotation = ((deg + 540) % 360) - 180;
+      }
+      this.changed();
+      this.dispatchEvent(new Event('itemedit'));
+    });
+    const end = () => { this._drag = null; };
+    c.addEventListener('pointerup', end);
+    c.addEventListener('pointercancel', end);
+    c.addEventListener('wheel', (e) => {
+      const it = this.selected;
+      if (!it) return;
+      const [px, py] = this._toSourcePoint(e);
+      if (this.hitTest(px, py) !== it) return;
+      e.preventDefault();
+      it.size = Math.max(8, Math.min(it.size * Math.exp(-e.deltaY * 0.001), SRC_H * 2));
+      this.changed();
+      this.dispatchEvent(new Event('itemedit'));
+    }, { passive: false });
+  }
+}

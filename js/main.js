@@ -1,0 +1,478 @@
+import { Designer, SRC_W, SRC_H, newId, bumpId } from './editor.js';
+import { CircleCutter, renderCircle } from './cutter.js';
+import { FONT_LIST, loadGoogleFont } from './fonts.js';
+import { SpherePreview } from './preview.js';
+import { buildShellMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry } from './mesh.js';
+
+const $ = (id) => document.getElementById(id);
+const AUTOSAVE_KEY = 'lithospheres.autosave.v1';
+
+const designer = new Designer($('designCanvas'));
+const cutter = new CircleCutter($('cutter'));
+const preview = new SpherePreview($('preview3d'), designer.source);
+
+/** @type {{id:number,name:string,img:HTMLImageElement,src:string}[]} */
+let library = [];
+
+// ---------------------------------------------------------------- parameters
+const paramIds = {
+  diameter: 'pDiameter', tMin: 'pTMin', tMax: 'pTMax', bottomOpening: 'pBottom', topOpening: 'pTop',
+  collar: 'pCollar', reliefSide: 'pRelief', gamma: 'pGamma', resolution: 'pResolution',
+  lightColor: 'pLightColor', exposure: 'pExposure', attenuation: 'pAttenuation',
+};
+
+function readParams() {
+  const p = {};
+  for (const [k, id] of Object.entries(paramIds)) {
+    const el = $(id);
+    p[k] = el.type === 'number' || el.type === 'range' || k === 'resolution' ? parseFloat(el.value) || 0 : el.value;
+  }
+  p.lightOn = $('lightOn').checked;
+  return p;
+}
+
+function writeParams(p) {
+  for (const [k, id] of Object.entries(paramIds)) if (p[k] !== undefined) $(id).value = p[k];
+}
+
+function applyParams() {
+  const p = readParams();
+  const g = deriveGeometry(p);
+  designer.guides = g;
+  designer.redrawDisplay();
+  preview.setParams(p);
+  const warn = [];
+  if (p.tMin >= p.tMax) warn.push('Min thickness should be less than max thickness.');
+  if (p.tMin < 0.6) warn.push('Walls under 0.6 mm may print poorly.');
+  $('stlStatus').textContent = warn.join(' ');
+  scheduleAutosave();
+}
+
+for (const id of Object.values(paramIds)) {
+  $(id).addEventListener('input', applyParams);
+  $(id).addEventListener('change', applyParams);
+}
+$('lightOn').addEventListener('change', applyParams);
+$('autoRotate').addEventListener('change', (e) => preview.setAutoRotate(e.target.checked));
+
+// ---------------------------------------------------------------- design change → preview
+designer.addEventListener('change', () => {
+  preview.updateTexture();
+  renderLayers();
+  scheduleAutosave();
+});
+designer.addEventListener('selection', () => { renderLayers(); renderSelection(); });
+designer.addEventListener('itemedit', () => syncSelectionInputs());
+
+$('roundOnSphere').addEventListener('change', (e) => { designer.roundOnSphere = e.target.checked; designer.changed(); });
+$('grayscale').addEventListener('change', (e) => { designer.grayscale = e.target.checked; designer.redrawDisplay(); });
+
+// ---------------------------------------------------------------- images / library
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+/** Downscale very large photos so projects stay a reasonable size. */
+async function normaliseUpload(file) {
+  const raw = await new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.onerror = rej;
+    fr.readAsDataURL(file);
+  });
+  const img = await loadImage(raw);
+  const MAX = 3000;
+  const s = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+  if (s === 1 && file.size < 4e6) return { img, src: raw };
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * s);
+  c.height = Math.round(img.naturalHeight * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const src = c.toDataURL('image/jpeg', 0.92);
+  return { img: await loadImage(src), src };
+}
+
+$('imageUpload').addEventListener('change', async (e) => {
+  for (const file of e.target.files) {
+    try {
+      const { img, src } = await normaliseUpload(file);
+      const id = newId();
+      library.push({ id, name: file.name, img, src });
+    } catch (err) {
+      alertMsg(`Couldn't read ${file.name}.`);
+    }
+  }
+  e.target.value = '';
+  renderLibrary();
+  scheduleAutosave();
+});
+
+function renderLibrary() {
+  const box = $('library');
+  box.innerHTML = '';
+  for (const entry of library) {
+    const d = document.createElement('div');
+    d.className = 'thumb';
+    d.title = entry.name;
+    const im = document.createElement('img');
+    im.src = entry.src;
+    im.alt = entry.name;
+    const acts = document.createElement('div');
+    acts.className = 'thumb-actions';
+    const cut = document.createElement('button');
+    cut.textContent = 'Cut circle';
+    cut.onclick = () => cutCircleFrom(entry);
+    const bg = document.createElement('button');
+    bg.textContent = 'Background';
+    bg.onclick = () => {
+      designer.bg.image = entry.img;
+      designer.bg.libId = entry.id;
+      designer.changed();
+    };
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '×';
+    del.title = 'Remove from library';
+    del.onclick = () => {
+      library = library.filter((x) => x !== entry);
+      if (designer.bg.libId === entry.id) { designer.bg.image = null; designer.bg.libId = null; designer.changed(); }
+      renderLibrary();
+      scheduleAutosave();
+    };
+    im.onclick = () => cutCircleFrom(entry);
+    acts.append(cut, bg);
+    d.append(im, acts, del);
+    box.append(d);
+  }
+}
+
+async function cutCircleFrom(entry) {
+  const res = await cutter.open(entry.img);
+  if (!res) return;
+  designer.addItem({
+    id: newId(), type: 'circle', libId: entry.id, crop: res.crop, canvas: res.canvas,
+    x: SRC_W / 2, y: SRC_H / 2, size: SRC_H * 0.4, rotation: 0, opacity: 1,
+  });
+}
+
+// ---------------------------------------------------------------- background
+$('bgColor').addEventListener('input', (e) => { designer.bg.color = e.target.value; designer.changed(); });
+$('bgFit').addEventListener('change', (e) => { designer.bg.fit = e.target.value; designer.changed(); });
+$('bgClear').addEventListener('click', () => { designer.bg.image = null; designer.bg.libId = null; designer.changed(); });
+
+// ---------------------------------------------------------------- text tool
+const fontSelect = $('fontSelect');
+for (const f of FONT_LIST) {
+  const o = document.createElement('option');
+  o.value = o.textContent = f;
+  fontSelect.append(o);
+  const d = document.createElement('option');
+  d.value = f;
+  $('fontNames').append(d);
+}
+fontSelect.value = 'Pacifico';
+fontSelect.addEventListener('change', () => { $('fontCustom').value = ''; });
+
+async function ensureFont(family, weight, statusEl) {
+  if (statusEl) statusEl.textContent = `Loading “${family}”…`;
+  const ok = await loadGoogleFont(family, weight);
+  if (statusEl) statusEl.textContent = ok ? '' : `Couldn't load “${family}” from Google Fonts — check the spelling. Using a fallback font.`;
+  return ok;
+}
+
+$('btnAddText').addEventListener('click', async () => {
+  const text = $('textInput').value.trim();
+  if (!text) return;
+  const font = $('fontCustom').value.trim() || fontSelect.value;
+  const weight = $('textBold').checked ? 700 : 400;
+  await ensureFont(font, weight, $('fontStatus'));
+  designer.addItem({
+    id: newId(), type: 'text', text, font, weight, italic: $('textItalic').checked,
+    size: Math.max(8, +$('textSize').value || 120), color: $('textColor').value,
+    stroke: +$('textStroke').value || 0, strokeColor: $('textStrokeColor').value,
+    x: SRC_W / 2, y: SRC_H / 2, rotation: 0, opacity: 1, align: 'center',
+  });
+});
+
+// ---------------------------------------------------------------- selection panel
+function renderSelection() {
+  const it = designer.selected;
+  $('selectionPanel').hidden = !it;
+  if (!it) return;
+  $('selTitle').textContent = it.type === 'circle' ? 'Selected circle' : 'Selected text';
+  $('selTextFields').hidden = it.type !== 'text';
+  $('selRecut').hidden = it.type !== 'circle';
+  syncSelectionInputs();
+}
+
+function syncSelectionInputs() {
+  const it = designer.selected;
+  if (!it) return;
+  $('selSize').max = it.type === 'text' ? 600 : SRC_H * 1.5;
+  $('selSize').min = 8;
+  $('selSize').value = it.size;
+  $('selRot').value = it.rotation;
+  $('selOpacity').value = it.opacity ?? 1;
+  if (it.type === 'text') {
+    if (document.activeElement !== $('selText')) $('selText').value = it.text;
+    if (document.activeElement !== $('selFont')) $('selFont').value = it.font;
+    $('selColor').value = it.color;
+    $('selStroke').value = it.stroke || 0;
+    $('selStrokeColor').value = it.strokeColor || '#ffffff';
+    $('selBold').checked = it.weight >= 700;
+    $('selItalic').checked = !!it.italic;
+  }
+}
+
+const onSel = (id, fn, evt = 'input') => $(id).addEventListener(evt, (e) => {
+  const it = designer.selected;
+  if (!it) return;
+  fn(it, e.target);
+  designer.changed();
+});
+onSel('selSize', (it, el) => (it.size = +el.value));
+onSel('selRot', (it, el) => (it.rotation = +el.value));
+onSel('selOpacity', (it, el) => (it.opacity = +el.value));
+onSel('selText', (it, el) => (it.text = el.value || ' '));
+onSel('selColor', (it, el) => (it.color = el.value));
+onSel('selStroke', (it, el) => (it.stroke = +el.value || 0));
+onSel('selStrokeColor', (it, el) => (it.strokeColor = el.value));
+onSel('selItalic', (it, el) => (it.italic = el.checked), 'change');
+
+async function refontSelected() {
+  const it = designer.selected;
+  if (!it || it.type !== 'text') return;
+  const family = $('selFont').value.trim();
+  if (!family) return;
+  const weight = $('selBold').checked ? 700 : 400;
+  await ensureFont(family, weight, $('fontStatus'));
+  it.font = family;
+  it.weight = weight;
+  designer.changed();
+}
+$('selFont').addEventListener('change', refontSelected);
+$('selBold').addEventListener('change', refontSelected);
+
+$('selDelete').addEventListener('click', () => designer.selected && designer.removeItem(designer.selectedId));
+$('selUp').addEventListener('click', () => designer.moveItem(designer.selectedId, 1));
+$('selDown').addEventListener('click', () => designer.moveItem(designer.selectedId, -1));
+$('selDup').addEventListener('click', () => {
+  const it = designer.selected;
+  if (!it) return;
+  designer.addItem({ ...it, crop: it.crop && { ...it.crop }, id: newId(), x: (it.x + 60) % SRC_W, y: Math.min(it.y + 40, SRC_H) });
+});
+$('selRecut').addEventListener('click', async () => {
+  const it = designer.selected;
+  if (!it || it.type !== 'circle') return;
+  const entry = library.find((l) => l.id === it.libId);
+  if (!entry) { alertMsg('The original image for this circle is no longer in the library.'); return; }
+  const res = await cutter.open(entry.img, it.crop);
+  if (!res) return;
+  it.crop = res.crop;
+  it.canvas = res.canvas;
+  designer.changed();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (!$('cutter').hidden) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  const it = designer.selected;
+  if (!it) return;
+  const step = e.shiftKey ? 20 : 4;
+  const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); designer.removeItem(it.id); }
+  else if (e.key === 'Escape') designer.select(null);
+  else if (moves[e.key]) {
+    e.preventDefault();
+    it.x = (it.x + moves[e.key][0] + SRC_W) % SRC_W;
+    it.y = Math.min(Math.max(it.y + moves[e.key][1], 0), SRC_H);
+    designer.changed();
+  }
+});
+
+// ---------------------------------------------------------------- layers
+function renderLayers() {
+  const ol = $('layerList');
+  ol.innerHTML = '';
+  if (!designer.items.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'Nothing yet: upload an image and cut a circle, or add text.';
+    ol.append(li);
+    return;
+  }
+  designer.items.forEach((it) => {
+    const li = document.createElement('li');
+    if (it.id === designer.selectedId) li.classList.add('active');
+    if (it.type === 'circle') {
+      const c = document.createElement('canvas');
+      c.width = c.height = 56;
+      c.getContext('2d').drawImage(it.canvas, 0, 0, 56, 56);
+      li.append(c, document.createTextNode(`Circle${it.crop ? ` (${it.crop.fade === 'none' ? 'hard edge' : `fade to ${it.crop.fade}`})` : ''}`));
+    } else {
+      const s = document.createElement('span');
+      s.className = 'swatch';
+      s.textContent = 'T';
+      s.style.fontFamily = `"${it.font}"`;
+      li.append(s, document.createTextNode(`“${it.text.slice(0, 24)}” · ${it.font}`));
+    }
+    li.onclick = () => designer.select(it.id);
+    ol.append(li);
+  });
+}
+
+// ---------------------------------------------------------------- busy overlay / messages
+function busy(text) {
+  $('busyText').textContent = text;
+  $('busy').hidden = !text;
+}
+function alertMsg(msg) { $('stlStatus').textContent = msg; }
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// ---------------------------------------------------------------- STL export
+$('btnExportStl').addEventListener('click', async () => {
+  const p = readParams();
+  if (p.tMin >= p.tMax) { alertMsg('Min thickness must be less than max thickness.'); return; }
+  busy('Building mesh…');
+  await nextFrame();
+  try {
+    designer.renderSource();
+    const data = designer.sctx.getImageData(0, 0, SRC_W, SRC_H).data;
+    const sample = makeBrightnessSampler(data, SRC_W, SRC_H);
+    const t0 = performance.now();
+    const mesh = buildShellMesh(p, sample);
+    busy(`Writing STL (${mesh.triangleCount.toLocaleString()} triangles)…`);
+    await nextFrame();
+    const stl = meshToBinarySTL(mesh);
+    download(new Blob([stl], { type: 'model/stl' }), `lithosphere-${Math.round(p.diameter)}mm.stl`);
+    const mb = (stl.byteLength / 1e6).toFixed(1);
+    alertMsg(`STL exported: ${mesh.triangleCount.toLocaleString()} triangles, ${mb} MB, built in ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
+  } catch (err) {
+    console.error(err);
+    alertMsg(`STL export failed: ${err.message}`);
+  } finally {
+    busy(null);
+  }
+});
+
+$('btnExportPng').addEventListener('click', () => {
+  designer.renderSource();
+  designer.source.toBlob((b) => download(b, 'lithosphere-design.png'), 'image/png');
+});
+
+// ---------------------------------------------------------------- save / load
+function serialise() {
+  return {
+    app: 'lithospheres', version: 1,
+    params: readParams(),
+    roundOnSphere: designer.roundOnSphere,
+    bg: { color: designer.bg.color, fit: designer.bg.fit, libId: designer.bg.libId },
+    library: library.map(({ id, name, src }) => ({ id, name, src })),
+    items: designer.items.map((it) => {
+      const { canvas, ...rest } = it;
+      // Circles are rebuilt from their library image + crop; keep a bitmap only if the image is gone.
+      if (it.type === 'circle' && !library.some((l) => l.id === it.libId)) rest.src = canvas.toDataURL('image/png');
+      return rest;
+    }),
+  };
+}
+
+async function deserialise(data) {
+  if (!data || data.app !== 'lithospheres') throw new Error('Not a Lithospheres project file.');
+  library = [];
+  for (const l of data.library || []) {
+    bumpId(l.id);
+    library.push({ ...l, img: await loadImage(l.src) });
+  }
+  if (data.params) writeParams(data.params);
+  designer.roundOnSphere = data.roundOnSphere !== false;
+  $('roundOnSphere').checked = designer.roundOnSphere;
+  designer.bg.color = data.bg?.color || '#ffffff';
+  designer.bg.fit = data.bg?.fit || 'cover';
+  designer.bg.libId = data.bg?.libId ?? null;
+  designer.bg.image = library.find((l) => l.id === designer.bg.libId)?.img || null;
+  $('bgColor').value = designer.bg.color;
+  $('bgFit').value = designer.bg.fit;
+  const items = [];
+  for (const it of data.items || []) {
+    bumpId(it.id);
+    if (it.type === 'circle') {
+      const entry = library.find((l) => l.id === it.libId);
+      let canvas;
+      if (entry && it.crop) canvas = renderCircle(entry.img, it.crop);
+      else if (it.src) {
+        const img = await loadImage(it.src);
+        canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+        canvas.getContext('2d').drawImage(img, 0, 0);
+      } else continue;
+      const { src, ...rest } = it;
+      items.push({ ...rest, canvas });
+    } else if (it.type === 'text') {
+      await loadGoogleFont(it.font, it.weight);
+      items.push(it);
+    }
+  }
+  designer.items = items;
+  designer.selectedId = null;
+  renderLibrary();
+  applyParams();
+  designer.changed();
+  renderSelection();
+}
+
+$('btnSaveProject').addEventListener('click', () => {
+  download(new Blob([JSON.stringify(serialise())], { type: 'application/json' }), 'lithosphere-project.json');
+});
+$('btnOpenProject').addEventListener('click', () => $('projectFile').click());
+$('projectFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  busy('Opening project…');
+  try { await deserialise(JSON.parse(await f.text())); }
+  catch (err) { alertMsg(`Couldn't open project: ${err.message}`); }
+  finally { busy(null); }
+});
+
+// Autosave to this browser so a refresh doesn't lose work (silently skipped if storage is full).
+let saveTimer = null;
+let restoring = true;
+function scheduleAutosave() {
+  if (restoring) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(serialise())); }
+    catch { /* quota exceeded: project too large for autosave; use Save project */ }
+  }, 800);
+}
+
+// ---------------------------------------------------------------- start
+(async () => {
+  try {
+    const saved = localStorage.getItem(AUTOSAVE_KEY);
+    if (saved) await deserialise(JSON.parse(saved));
+  } catch (err) {
+    console.warn('Autosave restore failed', err);
+  }
+  restoring = false;
+  applyParams();
+  designer.changed();
+  renderLayers();
+})();
