@@ -44,17 +44,18 @@ export function stringLightParts(p, R, Ri) {
   const g = Math.max(0.15, p.gap ?? 0.4);                 // print-in-place clearance
   const rIn = Math.max(2, (p.bulbHole ?? 12) / 2);          // hole the bulb/socket hangs through
   const slotW = Math.max(0.8, p.wireSlot ?? 4);             // L-shaped wire slot width
-  const arcIn = rIn + 1.5;                                  // arc leg of the L, kept clear of the bulb hole
+  const arcIn = rIn + Math.max(1, p.slotSpacing ?? 4);      // arc leg of the L, this far from the bulb hole
   const arcOut = arcIn + slotW;
   const rA = arcOut + 1.5;                                  // flat top of the ring ends here…
-  const cone = 2.5;                                         // …then a 45° bearing cone
+  const H = Math.max(3, p.ringDepth ?? 4);                  // ring depth
+  const cone = Math.min(2.5, H * 0.55);                     // …then a 45° bearing cone on top
+  const chamfer = Math.min(1.5, H - cone - 0.3);            // 45° chamfer under the outer edge rests on the stop
   const rOut = rA + cone;
-  const H = Math.max(cone + 1.2, 8);                        // ring height (fills the neck bore)
   const wall = Math.max(1.2, p.neckWall ?? 2);
   const rNi = rOut + g;                                     // neck bore
   const rNo = rNi + wall;                                   // neck tube outside
   const rL = rA + g * Math.SQRT2;                           // lip inner edge (parallel to the cone, gap g)
-  const rFl = Math.max(rIn + 0.8, rOut - 1.5);              // stop flange tip (captures the ring)
+  const rFl = rOut - chamfer;                               // stop flange tip (captures the ring)
   const flangeT = 1.2;
   const rTop = rNo + 1.2;                                   // outer edge of the flat top face
 
@@ -69,12 +70,15 @@ export function stringLightParts(p, R, Ri) {
 
   // Recessed neck: the top face is flush with the cap; the capture parts hang down inside the globe.
   const yTop = yOuterCone(rTop);
-  const yWallBottom = yTop - H - g;
-  const yTip = yWallBottom - (rNi - rFl);
+  // The stop flange runs parallel to the ring's bottom chamfer (gap g), so the bore is only as
+  // deep as the ring plus clearance.
+  const yBot = yTop - H;
+  const yWallBottom = yBot + chamfer + g - g * Math.SQRT2;
+  const yTip = yBot - g * Math.SQRT2;
   const yNeckBottom = Math.min(yTip - flangeT, yInnerCone(rNo) - 1);
-  const fits = rIn < rFl && Ri > 5 && rTop + 1.5 < R * 0.97 && yNeckBottom > -Ri * 0.5;
+  const fits = rIn < rFl && Ri > 5 && rTop + 1.5 < R * 0.97 && yNeckBottom > -Ri * 0.5 && capTheta <= Math.PI / 3;
   return {
-    g, rIn, slotW, arcIn, arcOut, rA, rOut, H, rNi, rNo, rL, rFl, rTop, yTop, yTip, yWallBottom, yNeckBottom,
+    g, rIn, slotW, arcIn, arcOut, rA, rOut, H, chamfer, rNi, rNo, rL, rFl, rTop, yTop, yTip, yWallBottom, yNeckBottom,
     fits, capTheta, overhangDeg: 90 - capTheta * 180 / Math.PI,
     // Profile from the sphere's outer edge (at capTheta) to its inner edge: cap, top face, lip,
     // bore, stop flange, then the recessed neck tube back up to the inside of the cap.
@@ -270,6 +274,8 @@ function buildShell(mb, g, params, sample) {
 function buildHookRing(mb, n, res) {
   const yTop = n.yTop, yBot = n.yTop - n.H;
   const topAt = (r) => (r <= n.rA ? yTop : yTop - (r - n.rA));
+  const rCh = n.rOut - n.chamfer;
+  const bottomAt = (r) => (r <= rCh ? yBot : yBot + (r - rCh));
 
   // Ring radii, including every feature edge exactly.
   const radii = [];
@@ -280,7 +286,8 @@ function buildHookRing(mb, n, res) {
   span(n.rIn, n.arcIn, 0.8);
   span(n.arcIn, n.arcOut, 0.8);
   span(n.arcOut, n.rA, 0.8);
-  span(n.rA, n.rOut, 0.5);
+  if (rCh > n.rA + 1e-6) { span(n.rA, rCh, 0.5); span(rCh, n.rOut, 0.5); }
+  else { span(n.rA, n.rOut, 0.5); }
 
   // Angular layout: legs centred on alpha = 0 and PI (columns exactly on their straight walls),
   // arcs running +90° from each leg.
@@ -321,7 +328,7 @@ function buildHookRing(mb, n, res) {
       const a = colAngle(k, r);
       const x = r * Math.cos(a), z = r * Math.sin(a);
       T[i][k] = mb.v(x, topAt(r), z);
-      B[i][k] = mb.v(x, yBot, z);
+      B[i][k] = mb.v(x, bottomAt(r), z);
     }
   });
   const wall = (Ta, Tb, Ba, Bb) => { mb.tri(Tb, Ta, Ba); mb.tri(Tb, Ba, Bb); };
