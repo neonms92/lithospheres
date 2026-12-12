@@ -81,8 +81,11 @@ export class Designer extends EventTarget {
   /** Horizontal stretch at a given y so shapes stay round once wrapped onto the sphere. */
   stretchAt(y) {
     if (!this.roundOnSphere) return 1;
-    const lat = (0.5 - y / SRC_H) * Math.PI;
-    return Math.min(1 / Math.max(Math.cos(lat), 1e-3), 4);
+    // The canvas spans only the lithophane band (theta0..theta1) vertically and the full 360° across.
+    const { theta0, theta1 } = this.guides;
+    const theta = theta0 + (y / SRC_H) * (theta1 - theta0);
+    const aspect = (theta1 - theta0) / Math.PI; // vertical vs horizontal radians per px (2:1 canvas)
+    return Math.min(Math.max(aspect / Math.max(Math.sin(theta), 1e-3), 0.05), 4);
   }
 
   /** Unrotated, unstretched half extents of an item in source px. */
@@ -280,12 +283,9 @@ export class Designer extends EventTarget {
     const k = c.width / SRC_W; // source px → canvas px
     ctx.scale(k, k);
 
-    // Openings (not printed) and solid collars.
-    const yOf = (theta) => (theta / Math.PI) * SRC_H;
+    // Solid collars next to openings (printed at full thickness, so the image doesn't show there).
     const g = this.guides;
-    ctx.fillStyle = 'rgba(200, 30, 60, 0.55)';
-    if (g.theta0 > 0) ctx.fillRect(0, 0, SRC_W, yOf(g.theta0));
-    if (g.theta1 < Math.PI) ctx.fillRect(0, yOf(g.theta1), SRC_W, SRC_H - yOf(g.theta1));
+    const yOf = (theta) => ((theta - g.theta0) / (g.theta1 - g.theta0)) * SRC_H;
     ctx.fillStyle = 'rgba(40, 40, 40, 0.45)';
     if (g.collarTop > 0) ctx.fillRect(0, yOf(g.theta0), SRC_W, yOf(g.collarTop) - yOf(g.theta0));
     if (g.collarBottom < Math.PI) ctx.fillRect(0, yOf(g.collarBottom), SRC_W, yOf(g.theta1) - yOf(g.collarBottom));
@@ -295,7 +295,8 @@ export class Designer extends EventTarget {
     ctx.strokeStyle = 'rgba(0, 170, 255, 0.6)';
     ctx.setLineDash([8 / k, 6 / k]);
     ctx.beginPath();
-    ctx.moveTo(0, SRC_H / 2); ctx.lineTo(SRC_W, SRC_H / 2);
+    const yEq = yOf(Math.PI / 2);
+    if (yEq > 0 && yEq < SRC_H) { ctx.moveTo(0, yEq); ctx.lineTo(SRC_W, yEq); }
     ctx.moveTo(SRC_W / 2, 0); ctx.lineTo(SRC_W / 2, SRC_H);
     ctx.stroke();
     ctx.setLineDash([]);

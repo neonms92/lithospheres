@@ -19,7 +19,7 @@ const vertexShader = /* glsl */ `
 const fragmentShader = /* glsl */ `
   uniform sampler2D map;
   uniform float tMin, tMax, gamma, mu, exposure;
-  uniform float collarTop, collarBottom;
+  uniform float collarTop, collarBottom, thetaStart, thetaRange;
   uniform vec3 lightColor;
   uniform float lightOn;
   varying vec2 vUv;
@@ -29,7 +29,7 @@ const fragmentShader = /* glsl */ `
   void main() {
     vec3 src = texture2D(map, vUv).rgb;
     float lum = dot(src, vec3(0.2126, 0.7152, 0.0722));
-    float theta = vUv.y * 3.14159265;
+    float theta = thetaStart + vUv.y * thetaRange;
     float t = tMax - pow(clamp(lum, 0.0, 1.0), gamma) * (tMax - tMin);
     if (theta <= collarTop || theta >= collarBottom) t = tMax;
 
@@ -85,7 +85,7 @@ export class SpherePreview {
       map: { value: this.texture },
       tMin: { value: 0.8 }, tMax: { value: 3 }, gamma: { value: 1 },
       mu: { value: 1.4 }, exposure: { value: 1.2 },
-      collarTop: { value: -1 }, collarBottom: { value: 10 },
+      collarTop: { value: -1 }, collarBottom: { value: 10 }, thetaStart: { value: 0 }, thetaRange: { value: Math.PI },
       lightColor: { value: new THREE.Color(1.0, 0.85, 0.65) },
       lightOn: { value: 1 },
     };
@@ -161,7 +161,7 @@ export class SpherePreview {
         const p = spherePoint(u, theta, g.R);
         pos.push(...p);
         nor.push(p[0] / g.R, p[1] / g.R, p[2] / g.R);
-        uv.push(u, theta / Math.PI);
+        uv.push(u, i / M);
       }
     }
     const row = N + 1;
@@ -198,6 +198,7 @@ export class SpherePreview {
     const u = this.uniforms;
     u.tMin.value = g.tMin; u.tMax.value = g.tMax; u.gamma.value = g.gamma;
     u.collarTop.value = g.collarTop; u.collarBottom.value = g.collarBottom;
+    u.thetaStart.value = g.theta0; u.thetaRange.value = g.theta1 - g.theta0;
     u.mu.value = p.attenuation;
     u.exposure.value = p.exposure;
     u.lightOn.value = p.lightOn ? 1 : 0;

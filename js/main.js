@@ -17,8 +17,8 @@ let library = [];
 // ---------------------------------------------------------------- parameters
 const paramIds = {
   model: 'pModel', tealightDiameter: 'pTealightDia', tealightClearance: 'pTealightClear',
-  bulbHole: 'pBulbHole', wireGrip: 'pWireGrip', wirePocket: 'pWirePocket', gap: 'pGap',
-  diameter: 'pDiameter', tMin: 'pTMin', tMax: 'pTMax', bottomOpening: 'pBottom', topOpening: 'pTop',
+  bulbHole: 'pBulbHole', wireSlot: 'pWireSlot', overhang: 'pOverhang', gap: 'pGap',
+  diameter: 'pDiameter', tMin: 'pTMin', tMax: 'pTMax', topOpening: 'pTop',
   collar: 'pCollar', reliefSide: 'pRelief', gamma: 'pGamma', resolution: 'pResolution',
   lightColor: 'pLightColor', exposure: 'pExposure', attenuation: 'pAttenuation',
 };
@@ -54,8 +54,11 @@ function applyParams() {
       + `height ${height(g.R + half)} mm. A tealight up to ${height(2 * half)} mm tall (with flame) fits inside.`;
   } else {
     const n = g.neck;
-    $('modelInfo').textContent = `Neck Ø ${(2 * n.rNo).toFixed(1)} mm, hook ring Ø ${(2 * n.rOut).toFixed(1)} mm, total height ${height(n.height)} mm. `
-      + 'Prints neck-down with the hook ring captured inside; snap the wire into the two slots on either side of the bulb.'
+    const capped = n.overhangDeg < (p.overhang || 60) - 0.5
+      ? ` (the cap starts at ${n.overhangDeg.toFixed(0)}° because the neck needs the room)` : '';
+    $('modelInfo').textContent = `Neck opening Ø ${(2 * n.rTop).toFixed(1)} mm, hook ring Ø ${(2 * n.rOut).toFixed(1)} mm, total height ${height(n.height)} mm, `
+      + `max overhang ${n.overhangDeg.toFixed(0)}°${capped}. Prints neck-down with the hook ring captured inside. `
+      + 'Drop the bulb through the ring with its wires in the two straight slots, then turn the ring a quarter turn to lock them in the arcs.'
       + (n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter or shrink the bulb hole.');
   }
   scheduleModelRefresh();

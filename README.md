@@ -9,7 +9,7 @@ A browser-only designer for 3D-printable **lithophane spheres**. Everything runs
 - **Live backlit preview** – a three.js sphere lit from the inside that updates as you edit. Light colour, brightness and material opacity are adjustable, and you can switch the light off.
 - **Model presets**
   - *Tealight* – sits over a tealight. The bottom hole is the tealight diameter (38 mm standard) plus a clearance on each side, cut as a flat ring so it sits level on the table and prints hole-down.
-  - *String Light ornament* – hangs from a Christmas light string. Print-in-place, neck-down: the shell has a solid 45° cap and neck, and a hook ring is captured loosely inside the neck so the ornament spins without twisting the string. The ring has a bulb hole with a keyhole wire slot on each side that grips the wire on either end of the bulb socket. Every overhang is 45° or steeper, so no supports are needed.
+  - *String Light ornament* – hangs from a Christmas light string. A closed sphere, print-in-place and neck-down: a teardrop cap (set by the *max overhang* angle, measured from vertical, default 60°) leads to a neck recessed into the globe, where a hook ring is captured loosely so the ornament spins without twisting the string. The ring has a bulb hole with two wide L-shaped wire slots: the bulb drops through with its wires in the straight legs, then a quarter turn locks the wires at the ends of the arcs.
 - **Print parameters** – sphere diameter, min/max wall thickness, a solid collar around openings, relief inside or outside, contrast curve, and STL mesh detail, plus each preset's own sizes.
 - **Preview views** – *Backlit*, *Model* (the real printable mesh) and *Cut-away* (sliced in half to show wall thickness and the captured hook ring).
 - **STL export** – closed, watertight binary STL in print orientation (Z-up).
@@ -17,7 +17,7 @@ A browser-only designer for 3D-printable **lithophane spheres**. Everything runs
 
 ### How the design maps onto the sphere
 
-The design canvas is an equirectangular (2:1) image that wraps once around the sphere: the centre faces front, the left/right edges meet at the back, the top is the north pole. Items are stretched horizontally by latitude ("Keep shapes round on sphere") so circles stay round once printed. Brighter pixels print thinner (more light), darker pixels print thicker.
+The design canvas wraps once around the sphere (the centre faces front, the left/right edges meet at the back) and covers only the printed lithophane band top to bottom: openings and the String Light cap are not on the canvas. Items are stretched horizontally by latitude ("Keep shapes round on sphere") so circles stay round once printed. Brighter pixels print thinner (more light), darker pixels print thicker.
 
 ## Running locally
 
