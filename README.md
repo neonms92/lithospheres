@@ -5,6 +5,7 @@ A browser-only designer for 3D-printable **lithophane spheres**. Everything runs
 ## What it does
 
 - **Image editor** – upload or paste (Ctrl/Cmd+V) photos, cut circles out of them with a *fade-to-black*, *fade-to-white* or hard border, and arrange them on a background image or colour. Drag to move, drag the square handle to resize, the round handle to rotate (Shift snaps to 15°), scroll to scale, arrow keys to nudge, Delete to remove. Layers can be reordered and circles re-cut later. Drag empty space to shift the background image and scroll there to zoom it. Four draggable border lines fade the background image into the background colour at the top and bottom (cut lines: solid colour beyond; fade lines: where the fade starts).
+- **Scenery layers** – sample backgrounds generated in the browser that loop seamlessly around the sphere, each toggled on its own and combinable: starbursts (with an optional night sky), mountains, a pine forest and snowflakes. Each has a colour, two sliders and a Shuffle button.
 - **Text tool** – pick from a curated list of Google Fonts or type any Google Fonts family name, then set size, colour, bold/italic and an outline.
 - **Live backlit preview** – a three.js sphere lit from the inside that updates as you edit. Light colour, brightness and material opacity are adjustable, and you can switch the light off.
 - **Model presets**

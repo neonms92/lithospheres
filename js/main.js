@@ -1,6 +1,7 @@
 import { Designer, SRC_W, SRC_H, newId, bumpId, DEFAULT_BANDS, BAND_KEYS } from './editor.js';
 import { CircleCutter, renderCircle } from './cutter.js';
 import { FONT_LIST, loadGoogleFont } from './fonts.js';
+import { LAYER_DEFS, LAYER_ORDER, LAYER_CONTROLS, defaultLayers } from './scenery.js';
 import { SpherePreview } from './preview.js';
 import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, MODELS } from './mesh.js';
 
@@ -257,6 +258,67 @@ function resetBgPosition() {
   designer.changed();
 }
 
+// ---------------------------------------------------------------- scenery layers
+function renderSceneryControls() {
+  const box = $('sceneryLayers');
+  box.innerHTML = '';
+  for (const key of LAYER_ORDER) {
+    const L = designer.layers[key];
+    const card = document.createElement('div');
+    card.className = `layer-card${L.on ? ' on' : ''}`;
+    const head = document.createElement('div');
+    head.className = 'layer-head';
+    const onLabel = document.createElement('label');
+    onLabel.className = 'check';
+    const on = document.createElement('input');
+    on.type = 'checkbox'; on.checked = L.on; on.autocomplete = 'off';
+    on.id = `layer-${key}`;
+    onLabel.append(on, document.createTextNode(` ${LAYER_DEFS[key].label}`));
+    const color = document.createElement('input');
+    color.type = 'color'; color.value = L.color; color.title = 'Layer color (dark prints thick, light prints thin)';
+    head.append(onLabel, color);
+    const body = document.createElement('div');
+    body.className = 'layer-body row';
+    body.hidden = !L.on;
+    for (const prop of ['amount', 'size']) {
+      const [label, min, max, step] = LAYER_CONTROLS[key][prop];
+      const lab = document.createElement('label');
+      lab.textContent = label;
+      const r = document.createElement('input');
+      Object.assign(r, { type: 'range', min, max, step, value: L[prop], autocomplete: 'off' });
+      r.addEventListener('input', () => { L[prop] = +r.value; designer.changed(); });
+      lab.append(r);
+      body.append(lab);
+    }
+    if (key === 'stars') {
+      const lab = document.createElement('label');
+      lab.className = 'check';
+      const ns = document.createElement('input');
+      ns.type = 'checkbox'; ns.checked = L.nightSky; ns.autocomplete = 'off';
+      ns.addEventListener('change', () => { L.nightSky = ns.checked; designer.changed(); });
+      lab.append(ns, document.createTextNode(' Night sky'));
+      lab.title = 'Fill behind the stars with a dark sky so white stars glow';
+      body.append(lab);
+    }
+    const shuffle = document.createElement('button');
+    shuffle.className = 'small';
+    shuffle.textContent = 'Shuffle';
+    shuffle.title = 'Rearrange randomly';
+    shuffle.addEventListener('click', () => { L.seed = Math.floor(Math.random() * 1e9); designer.changed(); });
+    body.append(shuffle);
+    on.addEventListener('change', () => {
+      L.on = on.checked;
+      body.hidden = !L.on;
+      card.classList.toggle('on', L.on);
+      designer.changed();
+    });
+    color.addEventListener('input', () => { L.color = color.value; designer.changed(); });
+    card.append(head, body);
+    box.append(card);
+  }
+}
+renderSceneryControls();
+
 // ---------------------------------------------------------------- text tool
 const fontSelect = $('fontSelect');
 for (const f of FONT_LIST) {
@@ -478,6 +540,7 @@ function serialise() {
       color: designer.bg.color, fit: designer.bg.fit, libId: designer.bg.libId,
       offsetX: designer.bg.offsetX, offsetY: designer.bg.offsetY, zoom: designer.bg.zoom, wrap: designer.bg.wrap,
       bands: { ...designer.bands },
+      layers: JSON.parse(JSON.stringify(designer.layers)),
     },
     library: library.map(({ id, name, src }) => ({ id, name, src })),
     items: designer.items.map((it) => {
@@ -507,6 +570,9 @@ async function deserialise(data) {
   designer.bg.zoom = data.bg?.zoom || 1;
   designer.bg.wrap = data.bg?.wrap !== false;
   designer.bands = { ...DEFAULT_BANDS };
+  designer.layers = defaultLayers();
+  for (const k of LAYER_ORDER) Object.assign(designer.layers[k], data.bg?.layers?.[k] || {});
+  renderSceneryControls();
   if (data.bg?.bands) for (const k of BAND_KEYS) if (typeof data.bg.bands[k] === 'number') designer.bands[k] = data.bg.bands[k];
   $('bgZoom').value = designer.bg.zoom;
   $('bgWrap').checked = designer.bg.wrap;

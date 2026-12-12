@@ -120,3 +120,9 @@ legend { color: var(--muted); font-size: 12px; }
 @media (max-width: 800px) {
   .layout { grid-template-columns: 1fr; }
 }
+
+.layer-card { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 6px 0; background: var(--panel-2); }
+.layer-card.on { border-color: var(--accent); }
+.layer-card .layer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.layer-card .layer-head label { margin: 0; }
+.layer-card .layer-body { margin-top: 4px; }
