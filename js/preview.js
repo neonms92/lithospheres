@@ -1,6 +1,7 @@
 // Live 3D preview of the sphere, lit from inside.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { deriveGeometry, spherePoint } from './mesh.js';
 
 const vertexShader = /* glsl */ `
@@ -59,6 +60,45 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
+// Backlit look for the solid parts (String Light cap, neck and hook ring): light through a wall of
+// fixed thickness, using the same transmission model as the lithophane.
+const solidVertex = /* glsl */ `
+  #include <clipping_planes_pars_vertex>
+  varying vec3 vNormalV;
+  varying vec3 vViewPos;
+  void main() {
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    vViewPos = mvPosition.xyz;
+    vNormalV = normalize(normalMatrix * normal);
+    gl_Position = projectionMatrix * mvPosition;
+    #include <clipping_planes_vertex>
+  }
+`;
+const solidFragment = /* glsl */ `
+  #include <clipping_planes_pars_fragment>
+  uniform float thickness, tMin, mu, exposure, lightOn;
+  uniform vec3 lightColor, tint;
+  varying vec3 vNormalV;
+  varying vec3 vViewPos;
+  void main() {
+    #include <clipping_planes_fragment>
+    vec3 n = normalize(vNormalV);
+    vec3 v = normalize(-vViewPos);
+    vec3 col;
+    if (lightOn > 0.5) {
+      float cosA = max(abs(dot(n, v)), 0.3);
+      float trans = exp(-mu * (thickness / cosA - tMin));
+      col = lightColor * tint * trans * exposure;
+      col = vec3(1.0) - exp(-col * 1.6);
+    } else {
+      vec3 l = normalize(vec3(0.4, 0.8, 0.6));
+      float diff = max(dot(gl_FrontFacing ? n : -n, l), 0.0);
+      col = vec3(0.93, 0.92, 0.88) * tint * (0.35 + 0.65 * diff);
+    }
+    gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+  }
+`;
+
 export class SpherePreview {
   constructor(container, sourceCanvas) {
     this.container = container;
@@ -112,6 +152,16 @@ export class SpherePreview {
     this.scene.add(sun);
     this.viewMode = 'backlit';
     this.model = 'tealight';
+    const solid = (tint) => new THREE.ShaderMaterial({
+      vertexShader: solidVertex, fragmentShader: solidFragment, clipping: true,
+      uniforms: {
+        thickness: { value: 3 }, tint: { value: new THREE.Color(tint) },
+        tMin: this.uniforms.tMin, mu: this.uniforms.mu, exposure: this.uniforms.exposure,
+        lightOn: this.uniforms.lightOn, lightColor: this.uniforms.lightColor,
+      },
+    });
+    this.shellGlowMat = solid(0xffffff);
+    this.partGlowMat = solid(0xc9f0d6);
 
     // Soft glow behind the sphere to sell the "lamp" look.
     const glowTex = this._makeGlowTexture();
@@ -206,21 +256,36 @@ export class SpherePreview {
     this._lightOn = !!p.lightOn;
     this.glow.material.color.set(p.lightColor);
     this.model = g.model;
+    this.shellGlowMat.uniforms.thickness.value = g.tMax;
+    this.partGlowMat.uniforms.thickness.value = g.neck ? g.neck.H : g.tMax;
     this._capY = g.model === 'stringlight' ? g.R * Math.cos(g.theta0) - 0.05 : undefined;
     this._applyView();
   }
 
   setAutoRotate(on) { this.controls.autoRotate = on; }
 
+  /** Back to the default framing (also undoes zoom and pan). */
+  resetCamera() {
+    const R = this._framedR || 40;
+    const dir = new THREE.Vector3(0, 0.115, 1).normalize();
+    this.controls.target.set(0, this.model === 'stringlight' ? R * 0.1 : 0, 0);
+    this.camera.position.copy(dir.multiplyScalar(R * 5.2)).add(this.controls.target);
+    this.controls.update();
+  }
+
   /** Replace the printable-model geometry. `partStart` = first index of the extra parts (hook ring). */
   setModelMesh(mesh, partStart) {
-    const geo = new THREE.BufferGeometry();
+    let geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
     geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
-    geo.computeVertexNormals();
     geo.addGroup(0, partStart, 0);
     geo.addGroup(partStart, mesh.indices.length - partStart, 1);
+    // Smooth shading only across gentle curves: flat faces and sharp edges stay crisp,
+    // so a flat face never looks rounded.
+    const shaded = toCreasedNormals(geo, (25 * Math.PI) / 180);
+    geo.dispose();
     this.modelGeo.dispose();
+    geo = shaded;
     this.modelGeo = geo;
     this.modelMesh.geometry = geo;
     this.modelBack.geometry = geo;
@@ -246,15 +311,10 @@ export class SpherePreview {
     const showModel = !backlit || this.model === 'stringlight';
     this.modelMesh.visible = showModel;
     this.modelBack.visible = mode === 'section';
-    for (const m of [this.shellMat, this.partMat, this.cutMat]) { m.clippingPlanes = planes; m.needsUpdate = true; }
-    if (backlit) {
-      // Thick, opaque plastic lit from inside: mostly dark with a warm edge.
-      this.shellMat.color.set(this._lightOn ? 0x2a2620 : 0xe8e4da);
-      this.shellMat.emissive.set(this._lightOn ? 0x3a2a18 : 0x000000);
-    } else {
-      this.shellMat.color.set(0xf1ede4);
-      this.shellMat.emissive.set(0x000000);
-    }
+    const mats = [this.shellMat, this.partMat, this.cutMat, this.shellGlowMat, this.partGlowMat];
+    for (const m of mats) { m.clippingPlanes = planes; m.needsUpdate = true; }
+    // Backlit: the solid parts glow like the lithophane would at their thickness.
+    this.modelMesh.material = backlit ? [this.shellGlowMat, this.partGlowMat] : [this.shellMat, this.partMat];
   }
 
   updateTexture() { this.texture.needsUpdate = true; }

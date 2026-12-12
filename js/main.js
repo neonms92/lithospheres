@@ -33,8 +33,26 @@ function readParams() {
   return p;
 }
 
+// Defaults come from the HTML, captured before anything (autosave, browser form restore) changes them.
+const DEFAULTS = {};
+for (const [k, id] of Object.entries(paramIds)) {
+  const el = $(id);
+  DEFAULTS[k] = el.tagName === 'SELECT' ? [...el.options].find((o) => o.defaultSelected)?.value ?? el.options[0].value : el.defaultValue;
+}
+
+/** Set every parameter; anything missing from `p` (e.g. an older project) gets its default. Numbers are clamped. */
 function writeParams(p) {
-  for (const [k, id] of Object.entries(paramIds)) if (p[k] !== undefined) $(id).value = p[k];
+  for (const [k, id] of Object.entries(paramIds)) {
+    const el = $(id);
+    let v = p[k] ?? DEFAULTS[k];
+    if (el.type === 'number' || el.type === 'range') {
+      v = parseFloat(v);
+      if (!Number.isFinite(v)) v = parseFloat(DEFAULTS[k]);
+      if (el.min !== '') v = Math.max(v, parseFloat(el.min));
+      if (el.max !== '') v = Math.min(v, parseFloat(el.max));
+    }
+    el.value = v;
+  }
 }
 
 function applyParams() {
@@ -46,6 +64,7 @@ function applyParams() {
   $('modelDesc').textContent = MODELS[g.model].description;
   $('tealightFields').hidden = g.model !== 'tealight';
   $('stringlightFields').hidden = g.model !== 'stringlight';
+  $('collarLabel').hidden = g.model === 'stringlight';
   const height = (y) => y.toFixed(1);
   if (g.model === 'tealight') {
     const a = g.bottomHole / 2;
@@ -75,7 +94,13 @@ for (const id of Object.values(paramIds)) {
 }
 $('lightOn').addEventListener('change', applyParams);
 $('autoRotate').addEventListener('change', (e) => preview.setAutoRotate(e.target.checked));
-$('viewMode').addEventListener('change', (e) => { preview.setViewMode(e.target.value); scheduleModelRefresh(0); });
+$('viewMode').addEventListener('change', (e) => { preview.setViewMode(e.target.value); syncViewControls(); scheduleModelRefresh(0); });
+$('btnResetCamera').addEventListener('click', () => preview.resetCamera());
+function syncViewControls() {
+  const backlit = $('viewMode').value === 'backlit';
+  $('lightOnLabel').hidden = !backlit;
+  $('lightingSection').hidden = !backlit;
+}
 
 // Rebuild the real (draft-resolution) model for the Model / Cut-away views and the String Light cap.
 let modelTimer = null;
@@ -471,7 +496,7 @@ async function deserialise(data) {
     bumpId(l.id);
     library.push({ ...l, img: await loadImage(l.src) });
   }
-  if (data.params) writeParams(data.params);
+  writeParams(data.params || {});
   designer.roundOnSphere = data.roundOnSphere !== false;
   $('roundOnSphere').checked = designer.roundOnSphere;
   designer.bg.color = data.bg?.color || '#ffffff';
@@ -522,6 +547,13 @@ $('btnSaveProject').addEventListener('click', () => {
   writeAutosave();
 });
 $('btnOpenProject').addEventListener('click', () => $('projectFile').click());
+$('btnNewProject').addEventListener('click', () => {
+  if (unsaved && !confirm('Start a new project? Your current design has changes that aren\'t saved to a file.')) return;
+  clearTimeout(saveTimer);
+  unsaved = false;
+  try { localStorage.removeItem(AUTOSAVE_KEY); } catch { /* ignore */ }
+  location.reload();
+});
 $('projectFile').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   e.target.value = '';
@@ -576,11 +608,15 @@ window.addEventListener('beforeunload', (e) => {
       const data = JSON.parse(saved);
       await deserialise(data);
       unsaved = !!data.unsaved;
+    } else {
+      writeParams({}); // defaults, overriding anything the browser restored into the form
     }
   } catch (err) {
     console.warn('Autosave restore failed', err);
   }
   applyParams();
+  syncViewControls();
+  preview.resetCamera();
   designer.changed();
   renderLayers();
   restoring = false;

@@ -11,9 +11,9 @@ A browser-only designer for 3D-printable **lithophane spheres**. Everything runs
   - *Tealight* – sits over a tealight. The bottom hole is the tealight diameter (38 mm standard) plus a clearance on each side, cut as a flat ring so it sits level on the table and prints hole-down.
   - *String Light ornament* – hangs from a Christmas light string. A closed sphere, print-in-place and neck-down: a teardrop cap (set by the *max overhang* angle, measured from vertical, default 60°) leads to a neck recessed into the globe, where a hook ring is captured loosely so the ornament spins without twisting the string. The ring has a bulb hole with two wide L-shaped wire slots: the bulb drops through with its wires in the straight legs, then a quarter turn locks the wires at the ends of the arcs.
 - **Print parameters** – sphere diameter, min/max wall thickness, a solid collar around openings, relief inside or outside, contrast curve, and STL mesh detail, plus each preset's own sizes.
-- **Preview views** – *Backlit*, *Model* (the real printable mesh) and *Cut-away* (sliced in half to show wall thickness and the captured hook ring).
+- **Preview views** – *Backlit*, *Model* (the real printable mesh) and *Cut-away* (sliced in half to show wall thickness and the captured hook ring), plus a *Reset camera* button.
 - **STL export** – closed, watertight binary STL in print orientation (Z-up).
-- **Projects** – work is autosaved in the browser; *Save project* / *Open project* use a portable `.json` file, and the page warns before you leave with changes you haven't saved to a file.
+- **Projects** – *New project* starts over with defaults; work is autosaved in the browser; *Save project* / *Open project* use a portable `.json` file, and the page warns before you leave with changes you haven't saved to a file.
 
 ### How the design maps onto the sphere
 
