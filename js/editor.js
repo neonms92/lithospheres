@@ -83,11 +83,10 @@ export class Designer extends EventTarget {
   /** Horizontal stretch at a given y so shapes stay round once wrapped onto the sphere. */
   stretchAt(y) {
     if (!this.roundOnSphere) return 1;
-    // The canvas spans only the lithophane band (theta0..theta1) vertically and the full 360° across.
-    const { theta0, theta1 } = this.guides;
-    const theta = theta0 + (y / SRC_H) * (theta1 - theta0);
-    const aspect = (theta1 - theta0) / Math.PI; // vertical vs horizontal radians per px (2:1 canvas)
-    return Math.min(Math.max(aspect / Math.max(Math.sin(theta), 1e-3), 0.05), 4);
+    // The canvas spans the whole sphere: pole to pole vertically, 360° across (2:1, so equal
+    // radians per px both ways). A circle of latitude shrinks by sin(theta).
+    const theta = (y / SRC_H) * Math.PI;
+    return Math.min(1 / Math.max(Math.sin(theta), 1e-3), 4);
   }
 
   /** Unrotated, unstretched half extents of an item in source px. */
@@ -286,12 +285,29 @@ export class Designer extends EventTarget {
     const k = c.width / SRC_W; // source px → canvas px
     ctx.scale(k, k);
 
-    // Solid collars next to openings (printed at full thickness, so the image doesn't show there).
+    // Parts of the sphere this model doesn't print as lithophane: openings and the String Light
+    // cap (darker, labelled), and solid collars next to openings (lighter).
     const g = this.guides;
-    const yOf = (theta) => ((theta - g.theta0) / (g.theta1 - g.theta0)) * SRC_H;
+    const yOf = (theta) => (theta / Math.PI) * SRC_H;
     ctx.fillStyle = 'rgba(40, 40, 40, 0.45)';
     if (g.collarTop > 0) ctx.fillRect(0, yOf(g.theta0), SRC_W, yOf(g.collarTop) - yOf(g.theta0));
     if (g.collarBottom < Math.PI) ctx.fillRect(0, yOf(g.collarBottom), SRC_W, yOf(g.theta1) - yOf(g.collarBottom));
+    const unused = [
+      [0, yOf(g.theta0), g.model === 'stringlight' ? 'String Light cap' : 'Top opening'],
+      [yOf(g.theta1), SRC_H, 'Tealight opening'],
+    ];
+    ctx.font = `${Math.round(13 / k)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const [y0, y1, label] of unused) {
+      if (y1 - y0 < 1) continue;
+      ctx.fillStyle = 'rgba(20, 20, 24, 0.72)';
+      ctx.fillRect(0, y0, SRC_W, y1 - y0);
+      if ((y1 - y0) * k > 14) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+        for (const x of [SRC_W * 0.25, SRC_W * 0.75]) ctx.fillText(`${label} (not printed)`, x, (y0 + y1) / 2);
+      }
+    }
 
     // Guides: equator and front centre line.
     ctx.lineWidth = 1 / k;

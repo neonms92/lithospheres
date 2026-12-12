@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
-import { deriveGeometry, spherePoint } from './mesh.js';
+import { deriveGeometry, spherePoint, vOfTheta } from './mesh.js';
 
 const vertexShader = /* glsl */ `
   varying vec2 vUv;
@@ -223,7 +223,7 @@ export class SpherePreview {
         const p = spherePoint(u, theta, g.R);
         pos.push(...p);
         nor.push(p[0] / g.R, p[1] / g.R, p[2] / g.R);
-        uv.push(u, i / M);
+        uv.push(u, vOfTheta(g, theta));
       }
     }
     const row = N + 1;
@@ -260,7 +260,7 @@ export class SpherePreview {
     const u = this.uniforms;
     u.tMin.value = g.tMin; u.tMax.value = g.tMax; u.gamma.value = g.gamma;
     u.collarTop.value = g.collarTop; u.collarBottom.value = g.collarBottom;
-    u.thetaStart.value = g.theta0; u.thetaRange.value = g.theta1 - g.theta0;
+    u.thetaStart.value = g.vTheta0; u.thetaRange.value = g.vTheta1 - g.vTheta0;
     u.mu.value = p.attenuation;
     u.exposure.value = p.exposure;
     u.lightOn.value = p.lightOn ? 1 : 0;

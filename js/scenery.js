@@ -256,7 +256,9 @@ export function drawScenery(ctx, layers, W, H, stretchAt) {
     const t = L.forest;
     const r = rng(t.seed);
     const treeH = (t.size / 100) * H;
-    const groundTop = H - treeH * 0.18;
+    // Ground sits ~148° from the top pole: above a tealight's opening, and the String Light's
+    // bottom below it prints solid like the ground.
+    const groundTop = H * 0.82 - treeH * 0.18;
     const wave = (x) => groundTop + treeH * 0.06 * Math.sin((2 * Math.PI * 3 * x) / W + 1.3);
     ctx.fillStyle = t.color;
     ctx.beginPath();
@@ -285,7 +287,7 @@ export function drawScenery(ctx, layers, W, H, stretchAt) {
     const r = rng(s.seed);
     ctx.fillStyle = s.color;
     ctx.strokeStyle = s.color;
-    for (const { x, y } of scatter(r, s.amount, W, H * 0.04, H)) {
+    for (const { x, y } of scatter(r, s.amount, W, H * 0.04, H * 0.85)) {
       const rad = s.size * (0.6 + 0.4 * r()) * 1.8; // 3× the original size
       const rot = r() * Math.PI;
       const sx = stretchAt(y);
