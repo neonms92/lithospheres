@@ -107,7 +107,7 @@
         <div class="design-wrap">
           <canvas id="designCanvas"></canvas>
         </div>
-        <p class="hint">The image wraps once around the sphere: the dashed vertical line faces front, the left and right edges meet at the back. Top is the north pole. Red bands are not part of the lithophane (openings, or the String Light's solid cap); grey bands are solid collars. Drag to move, drag the square to resize, drag the round handle to rotate (Shift snaps), mouse wheel to scale, Delete to remove.</p>
+        <p class="hint">The image wraps once around the sphere: the dashed vertical line faces front, the left and right edges meet at the back. The canvas covers only the printed lithophane: its top and bottom edges are where the image meets an opening or the String Light's cap. Grey bands are solid collars. Drag to move, drag the square to resize, drag the round handle to rotate (Shift snaps), mouse wheel to scale, Delete to remove.</p>
 
         <div id="selectionPanel" class="selection" hidden>
           <h3 id="selTitle">Selected</h3>
@@ -171,10 +171,9 @@
           </div>
           <div class="grid" id="stringlightFields" hidden>
             <label title="Hole the bulb and socket hang through">Bulb hole Ø <input type="number" id="pBulbHole" value="12" min="4" max="40" step="0.5"></label>
-            <label title="Narrow entry the wire squeezes past (a bit smaller than the wire)">Wire grip slot <input type="number" id="pWireGrip" value="1.6" min="0.6" max="5" step="0.1"></label>
-            <label title="Where the wire sits once clipped in (about the wire's thickness)">Wire pocket <input type="number" id="pWirePocket" value="2.4" min="0.8" max="6" step="0.1"></label>
+            <label title="Width of the two L-shaped wire slots. 4 mm takes mini-light wire up to C7/C9 zip cord">Wire slot width <input type="number" id="pWireSlot" value="4" min="0.8" max="10" step="0.1"></label>
+            <label title="Steepest overhang allowed when printed neck-down, measured from vertical (slicer convention). Sets where the teardrop cap leaves the sphere">Max overhang (° from vertical) <input type="number" id="pOverhang" value="60" min="20" max="80" step="1"></label>
             <label title="Clearance between the spinning ring and the neck">Print-in-place gap <input type="number" id="pGap" value="0.4" min="0.15" max="1" step="0.05"></label>
-            <label>Bottom opening Ø <input type="number" id="pBottom" value="0" min="0" max="400" step="1"></label>
           </div>
           <p id="modelInfo" class="hint"></p>
 

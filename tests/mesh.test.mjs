@@ -33,7 +33,7 @@ function check(label, params, sample, opts) {
 }
 
 const base = { model: 'tealight', diameter: 80, tMin: 0.8, tMax: 3, topOpening: 0, tealightDiameter: 38, tealightClearance: 1, collar: 3, gamma: 1, reliefSide: 'inside', resolution: 1 };
-const ornament = { ...base, model: 'stringlight', diameter: 70, bottomOpening: 0, bulbHole: 12, wireGrip: 1.6, wirePocket: 2.4, gap: 0.4 };
+const ornament = { ...base, model: 'stringlight', diameter: 70, bulbHole: 12, wireSlot: 4, overhang: 60, gap: 0.4 };
 const pattern = (u, v) => 0.5 + 0.5 * Math.sin(u * 40) * Math.cos(v * 30);
 const results = [
   check('bottom opening, relief inside', base, pattern),
@@ -44,7 +44,8 @@ const results = [
   check('all white', base, () => 1),
   check('string light ornament', ornament, pattern),
   check('string light, print orientation', ornament, pattern, { forPrint: true }),
-  check('string light, relief outside, bottom hole', { ...ornament, reliefSide: 'outside', bottomOpening: 10 }, pattern),
-  check('string light, big bulb hole', { ...ornament, diameter: 100, bulbHole: 24 }, pattern),
+  check('string light, relief outside, 45° overhang', { ...ornament, reliefSide: 'outside', overhang: 45 }, pattern),
+  check('string light, C9-size bulb hole', { ...ornament, diameter: 120, bulbHole: 32, wireSlot: 6 }, pattern),
+  check('string light, small sphere (cap follows neck)', { ...ornament, diameter: 50 }, pattern),
 ];
 if (!results.every(Boolean)) process.exit(1);

@@ -3,7 +3,8 @@
 //
 // Mapping convention (used everywhere):
 //   u in [0,1] runs left→right across the design (longitude),
-//   v in [0,1] runs top→bottom (polar angle theta = v * PI, 0 = north pole).
+//   v in [0,1] runs top→bottom over the *lithophane band only*: theta0 (top edge of the
+//   printed image) to theta1 (bottom edge). Openings and caps are not on the design at all.
 //   u = 0.5 faces the viewer (+Z); the left/right edges meet at the back seam.
 // Coordinates are millimetres, Y up, in the orientation the model is *used* in
 // (a String Light ornament hangs neck-up; it is flipped for printing on export).
@@ -15,7 +16,7 @@ export const MODELS = {
   },
   stringlight: {
     label: 'String Light ornament',
-    description: 'Hangs on a Christmas light string. Print-in-place: the shell plus a captured, free-spinning hook ring in the neck; prints neck-down.',
+    description: 'Hangs on a Christmas light string. Print-in-place: a closed sphere with a teardrop cap and a recessed neck holding a captured, free-spinning hook ring; prints neck-down.',
   },
 };
 
@@ -38,47 +39,55 @@ function flatOpening(dia, R, Ri) {
   return { outer: Math.acos(Math.min(y / R, 1)), inner, radius: a };
 }
 
-/** Dimensions of the String Light neck and hook ring. All radii in mm, use orientation. */
+/** Dimensions of the String Light neck and hook ring. All radii in mm, use orientation (neck up). */
 export function stringLightParts(p, R, Ri) {
   const g = Math.max(0.15, p.gap ?? 0.4);                 // print-in-place clearance
   const rIn = Math.max(2, (p.bulbHole ?? 12) / 2);          // hole the bulb/socket hangs through
-  const slitW = Math.max(0.6, p.wireGrip ?? 1.6);           // narrow entry the wire squeezes past
-  const pocketW = Math.max(slitW + 0.2, p.wirePocket ?? 2.4); // where the wire sits once clipped in
-  const slitLen = 1.5;
-  const pocketLen = Math.max(pocketW + 0.6, 2.5);
-  const rA = rIn + slitLen + pocketLen + 1.2;               // flat top of the ring ends here…
+  const slotW = Math.max(0.8, p.wireSlot ?? 4);             // L-shaped wire slot width
+  const arcIn = rIn + 1.5;                                  // arc leg of the L, kept clear of the bulb hole
+  const arcOut = arcIn + slotW;
+  const rA = arcOut + 1.5;                                  // flat top of the ring ends here…
   const cone = 2.5;                                         // …then a 45° bearing cone
   const rOut = rA + cone;
   const H = Math.max(cone + 1.2, 4);                        // ring height
   const wall = Math.max(1.2, p.neckWall ?? 2);
   const rNi = rOut + g;                                     // neck bore
-  const rNo = rNi + wall;                                   // neck outside
+  const rNo = rNi + wall;                                   // neck tube outside
   const rL = rA + g * Math.SQRT2;                           // lip inner edge (parallel to the cone, gap g)
-  const rFl = Math.max(rIn + 0.8, rOut - 1.5);              // lower stop flange tip (captures the ring)
-  const c = Math.SQRT1_2;
-  // The cap meets the sphere where its surface is at 45°, so the whole cap prints without supports.
-  const yOuterCone = (r) => Math.SQRT2 * R - r;
-  const yInnerCone = (r) => Math.SQRT2 * Ri - r;
-  const yNeckBase = yOuterCone(rNo);
-  let yTip = yInnerCone(rFl) + 1.0;
-  let yTop = yTip + (rNi - rFl) + g + H;
-  if (yTop < yNeckBase + 2) { yTop = yNeckBase + 2; yTip = yTop - H - g - (rNi - rFl); }
-  const yWallBottom = yTip + (rNi - rFl);
-  const fits = rNo < R * c - 1 && rIn < rFl && Ri > 5;
+  const rFl = Math.max(rIn + 0.8, rOut - 1.5);              // stop flange tip (captures the ring)
+  const flangeT = 1.2;
+  const rTop = rNo + 1.2;                                   // outer edge of the flat top face
+
+  // Teardrop cap: leave the sphere where its surface reaches the max overhang angle (from vertical,
+  // in print orientation), continuing straight along that tangent. A big neck starts the cap lower.
+  const overhang = Math.min(Math.max(p.overhang ?? 60, 20), 80) * Math.PI / 180;
+  let capTheta = Math.PI / 2 - overhang;
+  capTheta = Math.max(capTheta, Math.asin(Math.min((rTop + 1.5) / R, 0.97)), Math.asin(Math.min((rNo + 1) / Ri, 0.97)));
+  const tanC = Math.tan(capTheta), cosC = Math.cos(capTheta);
+  const yOuterCone = (r) => R / cosC - r * tanC;
+  const yInnerCone = (r) => Ri / cosC - r * tanC;
+
+  // Recessed neck: the top face is flush with the cap; the capture parts hang down inside the globe.
+  const yTop = yOuterCone(rTop);
+  const yWallBottom = yTop - H - g;
+  const yTip = yWallBottom - (rNi - rFl);
+  const yNeckBottom = Math.min(yTip - flangeT, yInnerCone(rNo) - 1);
+  const fits = rIn < rFl && Ri > 5 && rTop + 1.5 < R * 0.97 && yNeckBottom > -Ri * 0.5;
   return {
-    g, rIn, slitW, pocketW, slitLen, pocketLen, rA, rOut, H, rNi, rNo, rL, rFl, yTop, yTip, yWallBottom,
-    yNeckBase, fits,
-    // Profile from the sphere's outer edge (at 45°) to its inner edge, through cap, neck, lip and flange.
+    g, rIn, slotW, arcIn, arcOut, rA, rOut, H, rNi, rNo, rL, rFl, rTop, yTop, yTip, yWallBottom, yNeckBottom,
+    fits, capTheta, overhangDeg: 90 - capTheta * 180 / Math.PI,
+    // Profile from the sphere's outer edge (at capTheta) to its inner edge: cap, top face, lip,
+    // bore, stop flange, then the recessed neck tube back up to the inside of the cap.
     profile: [
-      [rNo, yNeckBase],
-      [rNo, yTop],
+      [rTop, yTop],
       [rL, yTop],
       [rNi, yTop - (rNi - rL)],
       [rNi, yWallBottom],
       [rFl, yTip],
-      [rFl, yInnerCone(rFl)],
+      [rFl, yNeckBottom],
+      [rNo, yNeckBottom],
+      [rNo, yInnerCone(rNo)],
     ],
-    capTheta: Math.PI / 4,
     height: yTop + R,
   };
 }
@@ -95,7 +104,7 @@ export function deriveGeometry(p) {
   if (model === 'stringlight') {
     neck = stringLightParts(p, R, Ri);
     top = { outer: neck.capTheta, inner: neck.capTheta, profile: neck.profile };
-    bottom = flatOpening(p.bottomOpening || 0, R, Ri);
+    bottom = flatOpening(0, R, Ri); // closed, round bottom
   } else {
     const hole = (p.tealightDiameter ?? 38) + 2 * Math.max(0, p.tealightClearance ?? 1);
     top = flatOpening(p.topOpening || 0, R, Ri);
@@ -117,6 +126,11 @@ export function deriveGeometry(p) {
     gamma: p.gamma > 0 ? p.gamma : 1,
     reliefSide: p.reliefSide === 'outside' ? 'outside' : 'inside',
   };
+}
+
+/** Design-canvas v (0 = top edge, 1 = bottom edge) for a polar angle on the sphere. */
+export function vOfTheta(g, theta) {
+  return Math.min(Math.max((theta - g.theta0) / Math.max(g.theta1 - g.theta0, 1e-6), 0), 1);
 }
 
 /**
@@ -170,7 +184,7 @@ function buildShell(mb, g, params, sample) {
 
   // A row is an array of N vertex indices (a pole row repeats one vertex N times).
   const makeRow = (theta, radiusAt) => {
-    const v = theta / Math.PI;
+    const v = vOfTheta(g, theta);
     if (isPole(theta)) {
       let sum = 0;
       for (let j = 0; j < N; j++) sum += radiusAt((j + 0.5) / N, v, theta);
@@ -245,10 +259,11 @@ function buildShell(mb, g, params, sample) {
 
 /**
  * The String Light hook ring: a washer that spins inside the neck.
- * Top (use orientation) is flat around a central bulb hole, with two keyhole slots
- * (narrow entry + wider pocket) opposite each other that grip the light-string wire
- * on either side of the bulb socket. Its outer edge is a 45° cone that the neck lip
- * rests on, so it prints in place (flat face on the bed) without supports.
+ * Top (use orientation) is flat around a central bulb hole. Two L-shaped wire slots run
+ * radially out of the hole and then turn 90° along an arc, like a bayonet: drop the socket
+ * in with its wires in the straight legs, then turn the ring a quarter turn so the wires sit
+ * at the ends of the arcs. Its outer edge is a 45° cone the neck lip rests on, so it prints
+ * in place (flat face on the bed) without supports.
  */
 function buildHookRing(mb, n, res) {
   const yTop = n.yTop, yBot = n.yTop - n.H;
@@ -260,24 +275,25 @@ function buildHookRing(mb, n, res) {
     const k = Math.max(1, Math.ceil((b - a) / maxStep));
     for (let i = radii.length ? 1 : 0; i <= k; i++) radii.push(a + ((b - a) * i) / k);
   };
-  const r1 = n.rIn + n.slitLen, r2 = r1 + n.pocketLen;
-  span(n.rIn, r1, 1);
-  span(r1, r2, 1);
-  span(r2, n.rA, 1);
+  span(n.rIn, n.arcIn, 0.8);
+  span(n.arcIn, n.arcOut, 0.8);
+  span(n.arcOut, n.rA, 0.8);
   span(n.rA, n.rOut, 0.5);
 
-  // Angular layout: slots at alpha = 0 and PI, with columns exactly on the slot walls.
-  const fill = Math.max(16, Math.round((Math.PI * n.rOut) / Math.max(res, 0.3)));
+  // Angular layout: legs centred on alpha = 0 and PI (columns exactly on their straight walls),
+  // arcs running +90° from each leg.
+  const arcCols = Math.max(12, Math.round((Math.PI / 2) * n.arcOut / Math.max(res, 0.3)));
+  const solidCols = Math.max(12, Math.round((Math.PI / 2) * n.rOut / Math.max(res, 0.3)));
+  const e = (r) => Math.asin(Math.min(n.slotW / 2 / r, 0.99));
   const segs = []; // [kind, from(r), to(r), count]
-  const e0 = (r) => Math.asin(Math.min(n.slitW / 2 / r, 0.99));
-  const e1 = (r) => Math.asin(Math.min(n.pocketW / 2 / r, 0.99));
   for (const base of [0, Math.PI]) {
-    segs.push(['pocket', (r) => base - e1(r), (r) => base - e0(r), 2]);
-    segs.push(['slit', (r) => base - e0(r), (r) => base + e0(r), 2]);
-    segs.push(['pocket', (r) => base + e0(r), (r) => base + e1(r), 2]);
-    segs.push(['solid', (r) => base + e1(r), (r) => base + Math.PI - e1(r), fill]);
+    segs.push(['leg', (r) => base - e(r), (r) => base + e(r), 2]);
+    segs.push(['arc', (r) => base + e(r), () => base + Math.PI / 2, arcCols]);
+    segs.push(['solid', () => base + Math.PI / 2, (r) => base + Math.PI - e(r), solidCols]);
   }
   const colKind = [];
+  for (const [kind, , , count] of segs) for (let i = 0; i < count; i++) colKind.push(kind);
+  const K = colKind.length;
   const colAngle = (k, r) => {
     let kk = k;
     for (const [, from, to, count] of segs) {
@@ -286,16 +302,13 @@ function buildHookRing(mb, n, res) {
     }
     return 0;
   };
-  for (const [kind, , , count] of segs) for (let i = 0; i < count; i++) colKind.push(kind);
-  const K = colKind.length;
 
   const present = (i, k) => {
     if (i < 0 || i >= radii.length - 1) return false;
-    const k0 = ((k % K) + K) % K;
+    const kind = colKind[((k % K) + K) % K];
     const rMid = (radii[i] + radii[i + 1]) / 2;
-    const kind = colKind[k0];
-    if (rMid < r1 && kind === 'slit') return false;
-    if (rMid > r1 && rMid < r2 && kind !== 'solid') return false;
+    if (kind === 'leg' && rMid < n.arcOut) return false;
+    if (kind === 'arc' && rMid > n.arcIn && rMid < n.arcOut) return false;
     return true;
   };
 
