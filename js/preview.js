@@ -95,6 +95,24 @@ export class SpherePreview {
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
     this.scene.add(this.mesh);
 
+    // The real printable model (shell + any extra parts), for Model / Cut-away views and the
+    // String Light cap in the backlit view.
+    this.renderer.localClippingEnabled = true;
+    this.clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+    this.shellMat = new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.55, metalness: 0, side: THREE.FrontSide });
+    this.partMat = new THREE.MeshStandardMaterial({ color: 0x4fb37a, roughness: 0.5, metalness: 0, side: THREE.FrontSide });
+    this.cutMat = new THREE.MeshBasicMaterial({ color: 0xd9534f, side: THREE.BackSide });
+    this.modelGeo = new THREE.BufferGeometry();
+    this.modelMesh = new THREE.Mesh(this.modelGeo, [this.shellMat, this.partMat]);
+    this.modelBack = new THREE.Mesh(this.modelGeo, this.cutMat); // back faces fill the cut in section view
+    this.scene.add(this.modelMesh, this.modelBack);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    sun.position.set(80, 140, 160);
+    this.scene.add(sun);
+    this.viewMode = 'backlit';
+    this.model = 'tealight';
+
     // Soft glow behind the sphere to sell the "lamp" look.
     const glowTex = this._makeGlowTexture();
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, opacity: 0.35 }));
@@ -184,11 +202,59 @@ export class SpherePreview {
     u.exposure.value = p.exposure;
     u.lightOn.value = p.lightOn ? 1 : 0;
     u.lightColor.value.set(p.lightColor);
-    this.glow.visible = !!p.lightOn;
+    this._lightOn = !!p.lightOn;
     this.glow.material.color.set(p.lightColor);
+    this.model = g.model;
+    this._capY = g.model === 'stringlight' ? g.R * Math.cos(g.theta0) - 0.05 : undefined;
+    this._applyView();
   }
 
   setAutoRotate(on) { this.controls.autoRotate = on; }
+
+  /** Replace the printable-model geometry. `partStart` = first index of the extra parts (hook ring). */
+  setModelMesh(mesh, partStart) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
+    geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    geo.computeVertexNormals();
+    geo.addGroup(0, partStart, 0);
+    geo.addGroup(partStart, mesh.indices.length - partStart, 1);
+    this.modelGeo.dispose();
+    this.modelGeo = geo;
+    this.modelMesh.geometry = geo;
+    this.modelBack.geometry = geo;
+    this._applyView();
+  }
+
+  /** 'backlit' | 'model' | 'section' */
+  setViewMode(mode) { this.viewMode = mode; this._applyView(); }
+
+  _applyView() {
+    const mode = this.viewMode;
+    const backlit = mode === 'backlit';
+    this.mesh.visible = backlit;
+    this.glow.visible = backlit && this._lightOn;
+    this.scene.background.set(backlit ? 0x0b0d12 : 0x1d212b);
+    let planes = [];
+    if (mode === 'section') {
+      planes = [this.clipPlane];
+    } else if (backlit && this._capY !== undefined) {
+      // Only the solid cap/neck/hook ring above the lithophane: everything below is drawn by the shader.
+      planes = [new THREE.Plane(new THREE.Vector3(0, 1, 0), -this._capY)];
+    }
+    const showModel = !backlit || this.model === 'stringlight';
+    this.modelMesh.visible = showModel;
+    this.modelBack.visible = mode === 'section';
+    for (const m of [this.shellMat, this.partMat, this.cutMat]) { m.clippingPlanes = planes; m.needsUpdate = true; }
+    if (backlit) {
+      // Thick, opaque plastic lit from inside: mostly dark with a warm edge.
+      this.shellMat.color.set(this._lightOn ? 0x2a2620 : 0xe8e4da);
+      this.shellMat.emissive.set(this._lightOn ? 0x3a2a18 : 0x000000);
+    } else {
+      this.shellMat.color.set(0xf1ede4);
+      this.shellMat.emissive.set(0x000000);
+    }
+  }
 
   updateTexture() { this.texture.needsUpdate = true; }
 

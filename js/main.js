@@ -2,7 +2,7 @@ import { Designer, SRC_W, SRC_H, newId, bumpId, DEFAULT_BANDS, BAND_KEYS } from 
 import { CircleCutter, renderCircle } from './cutter.js';
 import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { SpherePreview } from './preview.js';
-import { buildShellMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry } from './mesh.js';
+import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, MODELS } from './mesh.js';
 
 const $ = (id) => document.getElementById(id);
 const AUTOSAVE_KEY = 'lithospheres.autosave.v1';
@@ -16,6 +16,8 @@ let library = [];
 
 // ---------------------------------------------------------------- parameters
 const paramIds = {
+  model: 'pModel', tealightDiameter: 'pTealightDia', tealightClearance: 'pTealightClear',
+  bulbHole: 'pBulbHole', wireGrip: 'pWireGrip', wirePocket: 'pWirePocket', gap: 'pGap',
   diameter: 'pDiameter', tMin: 'pTMin', tMax: 'pTMax', bottomOpening: 'pBottom', topOpening: 'pTop',
   collar: 'pCollar', reliefSide: 'pRelief', gamma: 'pGamma', resolution: 'pResolution',
   lightColor: 'pLightColor', exposure: 'pExposure', attenuation: 'pAttenuation',
@@ -41,6 +43,22 @@ function applyParams() {
   designer.guides = g;
   designer.redrawDisplay();
   preview.setParams(p);
+  $('modelDesc').textContent = MODELS[g.model].description;
+  $('tealightFields').hidden = g.model !== 'tealight';
+  $('stringlightFields').hidden = g.model !== 'stringlight';
+  const height = (y) => y.toFixed(1);
+  if (g.model === 'tealight') {
+    const a = g.bottomHole / 2;
+    const half = g.Ri * Math.cos(Math.asin(Math.min(a / g.Ri, 1))); // |y| of the flat base plane
+    $('modelInfo').textContent = `Hole Ø ${g.bottomHole.toFixed(1)} mm, flat base ring Ø ${(2 * g.R * Math.sin(Math.PI - g.theta1)).toFixed(1)} mm, `
+      + `height ${height(g.R + half)} mm. A tealight up to ${height(2 * half)} mm tall (with flame) fits inside.`;
+  } else {
+    const n = g.neck;
+    $('modelInfo').textContent = `Neck Ø ${(2 * n.rNo).toFixed(1)} mm, hook ring Ø ${(2 * n.rOut).toFixed(1)} mm, total height ${height(n.height)} mm. `
+      + 'Prints neck-down with the hook ring captured inside; snap the wire into the two slots on either side of the bulb.'
+      + (n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter or shrink the bulb hole.');
+  }
+  scheduleModelRefresh();
   const warn = [];
   if (p.tMin >= p.tMax) warn.push('Min thickness should be less than max thickness.');
   if (p.tMin < 0.6) warn.push('Walls under 0.6 mm may print poorly.');
@@ -54,10 +72,27 @@ for (const id of Object.values(paramIds)) {
 }
 $('lightOn').addEventListener('change', applyParams);
 $('autoRotate').addEventListener('change', (e) => preview.setAutoRotate(e.target.checked));
+$('viewMode').addEventListener('change', (e) => { preview.setViewMode(e.target.value); scheduleModelRefresh(0); });
+
+// Rebuild the real (draft-resolution) model for the Model / Cut-away views and the String Light cap.
+let modelTimer = null;
+function scheduleModelRefresh(delay = 250) {
+  clearTimeout(modelTimer);
+  modelTimer = setTimeout(refreshModel, delay);
+}
+function refreshModel() {
+  const p = readParams();
+  if (preview.viewMode === 'backlit' && p.model !== 'stringlight') return;
+  const data = designer.sctx.getImageData(0, 0, SRC_W, SRC_H).data;
+  const sample = makeBrightnessSampler(data, SRC_W, SRC_H);
+  const mesh = buildModelMesh({ ...p, resolution: Math.max(p.resolution, 0.9) }, sample);
+  preview.setModelMesh(mesh, mesh.shellIndexCount);
+}
 
 // ---------------------------------------------------------------- design change → preview
 designer.addEventListener('change', () => {
   preview.updateTexture();
+  if (preview.viewMode !== 'backlit') scheduleModelRefresh(400);
   renderLayers();
   markDirty();
 });
@@ -385,11 +420,11 @@ $('btnExportStl').addEventListener('click', async () => {
     const data = designer.sctx.getImageData(0, 0, SRC_W, SRC_H).data;
     const sample = makeBrightnessSampler(data, SRC_W, SRC_H);
     const t0 = performance.now();
-    const mesh = buildShellMesh(p, sample);
+    const mesh = buildModelMesh(p, sample, { forPrint: true });
     busy(`Writing STL (${mesh.triangleCount.toLocaleString()} triangles)…`);
     await nextFrame();
     const stl = meshToBinarySTL(mesh);
-    download(new Blob([stl], { type: 'model/stl' }), `lithosphere-${Math.round(p.diameter)}mm.stl`);
+    download(new Blob([stl], { type: 'model/stl' }), `lithosphere-${p.model}-${Math.round(p.diameter)}mm.stl`);
     const mb = (stl.byteLength / 1e6).toFixed(1);
     alertMsg(`STL exported: ${mesh.triangleCount.toLocaleString()} triangles, ${mb} MB, built in ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
   } catch (err) {
@@ -547,3 +582,6 @@ window.addEventListener('beforeunload', (e) => {
   renderLayers();
   restoring = false;
 })();
+
+// Handy for debugging from the browser console.
+window.lithospheres = { designer, preview, readParams };
