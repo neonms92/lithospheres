@@ -79,8 +79,9 @@ function applyParams() {
       ? ` (the cap starts at ${n.overhangDeg.toFixed(0)}° because the neck needs the room)` : '';
     $('modelInfo').textContent = `Neck opening Ø ${(2 * n.rTop).toFixed(1)} mm, hook ring Ø ${(2 * n.rOut).toFixed(1)} mm, total height ${height(n.height)} mm, `
       + `max overhang ${n.overhangDeg.toFixed(0)}°${capped}. Prints neck-down with the hook ring captured inside. `
-      + 'Hang the bulb through the opening and loop the string\'s wire around the post just inside its edge; the flared tip keeps it from slipping off.'
-      + (n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter or shrink the opening.');
+      + 'Two cup hooks print flat in the opening on print-in-place hinges: swing them 90° out of the neck, and slide the string\'s wire into their mouths along the ring\'s face.'
+      + (!n.hooks.fits ? ' ⚠ The cup hooks need an opening of at least 18 mm.'
+        : n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter or shrink the opening.');
   }
   scheduleModelRefresh();
   const warn = [];

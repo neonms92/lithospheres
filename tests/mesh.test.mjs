@@ -48,8 +48,8 @@ const results = [
   check('string light, print orientation', ornament, pattern, { forPrint: true }),
   check('string light, relief outside, 45° overhang', { ...ornament, reliefSide: 'outside', overhang: 45 }, pattern),
   check('string light, dynamic relief, print orientation', { ...ornament, reliefSide: 'dynamic' }, pattern, { forPrint: true }),
-  check('string light, bridged post, 20 mm opening on 80 mm', { ...ornament, diameter: 80, opening: 20 }, pattern),
-  check('string light, bridged post, 36 mm opening on 120 mm', { ...ornament, diameter: 120, opening: 36 }, pattern),
+  check('string light, cup hooks, 20 mm opening on 80 mm', { ...ornament, diameter: 80, opening: 20 }, pattern),
+  check('string light, cup hooks, 36 mm opening on 120 mm', { ...ornament, diameter: 120, opening: 36 }, pattern),
   check('string light, small sphere (cap follows neck)', { ...ornament, diameter: 50 }, pattern),
 ];
 if (!results.every(Boolean)) process.exit(1);

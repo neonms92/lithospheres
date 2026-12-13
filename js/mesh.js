@@ -42,22 +42,17 @@ function flatOpening(dia, R, Ri) {
 /** Dimensions of the String Light neck and hook ring. All radii in mm, use orientation (neck up). */
 export function stringLightParts(p, R, Ri) {
   const g = Math.max(0.15, p.gap ?? 0.6);                 // print-in-place clearance
-  // Hook: an open hole (for the bulb to move in) with one post just inside it, its outside
-  // touching the hole's edge, joined to the ring by a rectangular bridge as wide as the post.
-  // The post hangs down and flares into a small cone to keep the wire on.
+  // Hook: two flat cup hooks lying in the ring's hole, nested 180° apart, each on a print-in-place
+  // hinge (a tube around a pin bar across the hole). They swing 90° out of the neck to catch the wire.
   const rIn = Math.max(4, (p.opening ?? 20) / 2);           // opening radius
-  const postR = 2.5;                                        // post radius
-  const rp = rIn - postR;                                   // post centre: its outside meets the hole's edge
-  const postLen = 8;                                        // post length below the ring
-  const coneR = postR + 1.5;                                // flare radius (45° flare)
-  const coneTip = 1.2;                                      // straight band at the flare's rim
+  const hooks = cupHookLayout(rIn, g);
   const slotW = rIn * 2;                                    // (kept for older callers)
   const arcIn = rIn, arcOut = rIn;
   const H = Math.max(3, p.ringDepth ?? 4);                  // ring depth
   const cone = Math.min(2.5, H * 0.55);                     // …then a 45° bearing cone on top
   const chamfer = Math.min(1.5, H - cone - 0.3);            // 45° chamfer under the outer edge rests on the stop
   // The ring is just wide enough that the post's flare clears the neck's stop flange as it spins.
-  const rA = Math.max(rIn + 2.5, rp + coneR + g + chamfer - cone); // flat top of the ring ends here…
+  const rA = rIn + 2.5;                                     // flat top of the ring ends here…
   const rOut = rA + cone;
   const wall = Math.max(1.2, p.neckWall ?? 2);
   const rNi = rOut + g;                                     // neck bore
@@ -84,10 +79,9 @@ export function stringLightParts(p, R, Ri) {
   const yWallBottom = yBot + chamfer + g - g * Math.SQRT2;
   const yTip = yBot - g * Math.SQRT2;
   const yNeckBottom = Math.min(yTip - flangeT, yInnerCone(rNo) - 1);
-  const yPostTip = yBot - postLen - (coneR - postR) - coneTip;
-  const fits = rIn < rFl && Ri > 5 && yPostTip > -Ri * 0.8 && rTop + 1.5 < R * 0.97 && yNeckBottom > -Ri * 0.5 && capTheta <= Math.PI / 3;
+  const fits = rIn < rFl && Ri > 5 && hooks.fits && rTop + 1.5 < R * 0.97 && yNeckBottom > -Ri * 0.5 && capTheta <= Math.PI / 3;
   return {
-    g, rIn, slotW, arcIn, arcOut, rA, postR, rp, postLen, coneR, coneTip, yPostTip, rOut, H, chamfer, rNi, rNo, rL, rFl, rTop, yTop, yTip, yWallBottom, yNeckBottom,
+    g, rIn, slotW, arcIn, arcOut, rA, hooks, rOut, H, chamfer, rNi, rNo, rL, rFl, rTop, yTop, yTip, yWallBottom, yNeckBottom,
     fits, capTheta, overhangDeg: 90 - capTheta * 180 / Math.PI,
     // Profile from the sphere's outer edge (at capTheta) to its inner edge: cap, top face, lip,
     // bore, stop flange, then the recessed neck tube back up to the inside of the cap.
@@ -300,13 +294,91 @@ function buildShell(mb, g, params, sample) {
 }
 
 /**
- * The String Light hook ring: a washer that spins inside the neck around an open hole. One post
- * sits just inside the hole, its outside touching the hole's edge, joined to the ring by a
- * rectangular bridge as wide as the post (ring-deep, flush with the ring's top). The post hangs
- * toward the sphere's centre and flares into a small 45° cone, so the light string's wire can loop
- * around it. The ring is just wide enough that the flare clears the neck's stop flange as it spins.
- * The outer edge is a 45° cone the neck lip rests on, so it prints in place (flat face on the bed,
- * post up) without supports. One closed shell.
+ * Layout of the two cup hooks, in the print frame: x, y across the bed (y = 0 through the hole's
+ * centre), z up from the bed (the ring's top face in use). Hook A hinges on the chord y = -yh and
+ * reaches toward +y; hook B is hook A turned 180° about the ring's axis, so the two nest side by
+ * side. Each hook is a flat C (cup) whose mouth sits beside its hinge: swung 90° out of the neck,
+ * the mouth lies flush with the ring's face, so a wire lying across the face slides straight in.
+ */
+export function cupHookLayout(rIn, g) {
+  const k = rIn / 10;                 // laid out for a 20 mm opening, scaled with it
+  const pinR = 1;                     // hinge pin (part of the ring)
+  const tubeWall = 1.2;
+  const Rk = pinR + g + tubeWall;     // knuckle tube outer radius; its axis sits Rk above the bed
+  const T = 2;                        // hook plate thickness
+  const band = 1.6;                   // hook band width
+  const clear = pinR + g + 0.05;      // the plate keeps this far (sideways) from the pin's axis
+  const yh = 5 * k;                   // hinge chord offset from the centre
+  const cx = -4.4 * k;                // hook A's C centre (x); its y is -yh + rOut
+  const rOut = 4.1 * k, rIn2 = rOut - band;
+  const a0 = -30 * Math.PI / 180;     // the C runs from a0 (its foot, by the hinge)…
+  const a1 = 200 * Math.PI / 180;     // …around the top to its tip a1 (the mouth is below the tip)
+  const knuckle = [cx + 0.8 * k, cx + 4.0 * k];
+  const collarW = 1, collarR = Math.min(Rk - 0.6, 2.2);
+  const chord = Math.sqrt(Math.max(rIn * rIn - yh * yh, 0));
+  // Fits if: the knuckle clears the hole's wall, the plates clear each other and the other pin, and
+  // the C's band leaves room for a wire.
+  const wallGap = Math.sqrt(Math.max(rIn * rIn - knuckle[0] ** 2, 0)) - yh - Rk;
+  const fits = wallGap >= g && rIn2 >= 2 && (yh - rOut + rOut) > 0 && (-yh + 2 * rOut) <= yh - pinR - g + 1e-6 && rIn >= 9;
+  return { k, pinR, Rk, T, band, clear, yh, cx, rOut, rIn2, a0, a1, knuckle, collarW, collarR, chord, fits, g };
+}
+
+/** Closed solids in the print frame (x, y on the bed, z up), mapped into the model by `P`. */
+function solids(mb, P) {
+  const quad = (a, b, c, d) => { mb.tri(a, b, c); mb.tri(a, c, d); };
+  return {
+    /** Cylinder (or tube, if ri > 0) along x from x0 to x1, axis at (y, z). */
+    tubeX(x0, x1, y, z, ro, ri = 0, n = 32) {
+      const ring = (x, r) => Array.from({ length: n }, (_, j) => {
+        const a = (2 * Math.PI * j) / n;
+        return P(x, y + r * Math.cos(a), z + r * Math.sin(a));
+      });
+      const o0 = ring(x0, ro), o1 = ring(x1, ro);
+      for (let j = 0; j < n; j++) { const j1 = (j + 1) % n; quad(o0[j], o0[j1], o1[j1], o1[j]); }
+      if (ri > 0) {
+        const i0 = ring(x0, ri), i1 = ring(x1, ri);
+        for (let j = 0; j < n; j++) {
+          const j1 = (j + 1) % n;
+          quad(i0[j], i1[j], i1[j1], i0[j1]);   // bore, facing the axis
+          quad(o0[j], i0[j], i0[j1], o0[j1]);   // end at x0
+          quad(o1[j], o1[j1], i1[j1], i1[j]);   // end at x1
+        }
+      } else {
+        const c0 = P(x0, y, z), c1 = P(x1, y, z);
+        for (let j = 0; j < n; j++) { const j1 = (j + 1) % n; mb.tri(c0, o0[j1], o0[j]); mb.tri(c1, o1[j], o1[j1]); }
+      }
+    },
+    /** Prism over a counter-clockwise outline (strip of [outer, inner] point pairs) from z0 to z1. */
+    stripPrism(pairs, z0, z1) {
+      const n = pairs.length;
+      const B = pairs.map(([o, i]) => [P(o[0], o[1], z0), P(i[0], i[1], z0)]);
+      const Tp = pairs.map(([o, i]) => [P(o[0], o[1], z1), P(i[0], i[1], z1)]);
+      for (let j = 0; j < n - 1; j++) {
+        quad(Tp[j][0], Tp[j + 1][0], Tp[j + 1][1], Tp[j][1]);   // top
+        quad(B[j][0], B[j][1], B[j + 1][1], B[j + 1][0]);       // bottom
+        quad(B[j][0], B[j + 1][0], Tp[j + 1][0], Tp[j][0]);     // outer side
+        quad(B[j][1], Tp[j][1], Tp[j + 1][1], B[j + 1][1]);     // inner side
+      }
+      quad(B[0][0], Tp[0][0], Tp[0][1], B[0][1]);               // start cap
+      const e = n - 1;
+      quad(B[e][0], B[e][1], Tp[e][1], Tp[e][0]);               // end cap
+    },
+    box(x0, x1, y0, y1, z0, z1) {
+      const v = (x, y, z) => P(x, y, z);
+      const c = [v(x0, y0, z0), v(x1, y0, z0), v(x1, y1, z0), v(x0, y1, z0), v(x0, y0, z1), v(x1, y0, z1), v(x1, y1, z1), v(x0, y1, z1)];
+      quad(c[0], c[3], c[2], c[1]); quad(c[4], c[5], c[6], c[7]);
+      quad(c[0], c[1], c[5], c[4]); quad(c[1], c[2], c[6], c[5]);
+      quad(c[2], c[3], c[7], c[6]); quad(c[3], c[0], c[4], c[7]);
+    },
+  };
+}
+
+/**
+ * The String Light hook ring: a washer that spins inside the neck around an open hole, with two
+ * print-in-place cup hooks (see cupHookLayout). Each hook is a knuckle tube around a pin bar that
+ * spans the hole (ring part), with collars either side to keep it from sliding, and a flat C plate.
+ * Parts that belong together overlap (slicers merge them); separate parts keep the gap g.
+ * The outer edge is a 45° cone the neck lip rests on, so it all prints in place, flat on the bed.
  */
 function buildHookRing(mb, n, res) {
   const yTop = n.yTop, yBot = n.yTop - n.H;
@@ -323,27 +395,15 @@ function buildHookRing(mb, n, res) {
   span(n.rIn, n.rA, 0.8);
   if (rCh > n.rA + 1e-6) { span(n.rA, rCh, 0.5); span(rCh, n.rOut, 0.5); }
   else { span(n.rA, n.rOut, 0.5); }
-
-  // The bridge meets the hole's edge between z = -postR and +postR. Sample it by the angle t
-  // around the post (z = postR·sin t), so the hole-wall columns there line up with the post.
   const step = Math.max(res, 0.3);
-  const pc = Math.max(8, 2 * Math.round((Math.PI * n.postR) / step / 2));
-  const ts = [];
-  for (let j = 0; j <= pc; j++) ts.push(-Math.PI / 2 + (Math.PI * j) / pc);
-  const zs = ts.map((t) => n.postR * Math.sin(t));
-  const beta = Math.asin(n.postR / n.rIn);
-  const gc = Math.max(24, Math.round(((2 * Math.PI - 2 * beta) * n.rOut) / step));
-  const angs = zs.slice(0, pc).map((z) => Math.asin(z / n.rIn));
-  for (let j = 0; j < gc; j++) angs.push(beta + ((2 * Math.PI - 2 * beta) * j) / gc);
-  const K = angs.length;
-
+  const K = Math.max(48, Math.round((2 * Math.PI * n.rOut) / step));
   const T = [], B = [];
   radii.forEach((r, i) => {
     T[i] = []; B[i] = [];
     for (let k = 0; k < K; k++) {
-      const x = r * Math.cos(angs[k]), z = r * Math.sin(angs[k]);
-      T[i][k] = mb.v(x, topAt(r), z);
-      B[i][k] = mb.v(x, bottomAt(r), z);
+      const a = (2 * Math.PI * k) / K;
+      T[i][k] = mb.v(r * Math.cos(a), topAt(r), r * Math.sin(a));
+      B[i][k] = mb.v(r * Math.cos(a), bottomAt(r), r * Math.sin(a));
     }
   });
   const wall = (Ta, Tb, Ba, Bb) => { mb.tri(Tb, Ta, Ba); mb.tri(Tb, Ba, Bb); };
@@ -359,61 +419,38 @@ function buildHookRing(mb, n, res) {
   }
   for (let k = 0; k < K; k++) {
     const k1 = (k + 1) % K;
-    if (k >= pc) wall(T[0][k], T[0][k1], B[0][k], B[0][k1]);   // hole wall (open where the bridge joins)
-    wall(T[last][k1], T[last][k], B[last][k1], B[last][k]);       // outer edge
+    wall(T[0][k], T[0][k1], B[0][k], B[0][k1]);               // hole wall
+    wall(T[last][k1], T[last][k], B[last][k1], B[last][k]);   // outer edge
   }
 
-  // Bridge + post top. Per sample j: the post's inner half (toward the hole's middle) at x = rp - c,
-  // its outer half at x = rp + c (c = postR·cos t), and the hole's edge at index j.
-  const yT = topAt(n.rIn);
-  const rp = n.rp;
-  const cs = ts.map((t) => n.postR * Math.cos(t));
-  const ring = (j, rows) => rows[0][j % K];
-  const TI = [], BI = [], BO = [];
-  for (let j = 0; j <= pc; j++) {
-    TI.push(mb.v(rp - cs[j], yT, zs[j]));
-    BI.push(mb.v(rp - cs[j], yBot, zs[j]));
-    BO.push(j === 0 || j === pc ? BI[j] : mb.v(rp + cs[j], yBot, zs[j]));
-  }
-  const RT = (j) => (j < pc ? T[0][j] : T[0][pc % K]);
-  const RB = (j) => (j < pc ? B[0][j] : B[0][pc % K]);
-  for (let j = 0; j < pc; j++) {
-    // Top: from the post's inner edge out to the hole's edge (flush with the ring's top).
-    mb.tri(TI[j], TI[j + 1], RT(j));
-    mb.tri(TI[j + 1], RT(j + 1), RT(j));
-    // Underside: from the post's outer edge out to the hole's edge.
-    mb.tri(BO[j], RB(j), BO[j + 1]);
-    mb.tri(BO[j + 1], RB(j), RB(j + 1));
-    // The post's inner half, from the top down to the ring's underside.
-    wall(TI[j], TI[j + 1], BI[j], BI[j + 1]);
-  }
-  // The bridge's two flat sides (z = ±postR).
-  wall(RT(0), TI[0], RB(0), BI[0]);
-  wall(TI[pc], RT(pc), BI[pc], RB(pc));
-
-  // The post below the ring: its outline (outer half, then inner half) lofted down, then a 45° flare and a flat end.
-  const loop = [];
-  for (let j = 0; j < pc; j++) loop.push([BO[j], ts[j], 1]);
-  for (let j = pc; j > 0; j--) loop.push([BI[j], ts[j], -1]);
-  const dirs = loop.map(([, t, side]) => Math.atan2(n.postR * Math.sin(t), side * n.postR * Math.cos(t)));
-  const yFlare = yBot - n.postLen;
-  const rows = [
-    [n.postR, yFlare],
-    [n.coneR, yFlare - (n.coneR - n.postR)],
-    [n.coneR, n.yPostTip],
-  ];
-  let upper = loop.map(([v]) => v);
-  const P = upper.length;
-  for (const [r, y] of rows) {
-    const row = dirs.map((d) => mb.v(rp + r * Math.cos(d), y, r * Math.sin(d)));
-    for (let j = 0; j < P; j++) {
-      const j1 = (j + 1) % P;
-      wall(upper[j1], upper[j], row[j1], row[j]);
+  // Hooks, in the print frame (z up from the ring's top face). (x, y, z) -> model (x, yTop - z, y)
+  // is a proper rotation, so outward-facing solids stay outward.
+  const h = n.hooks;
+  for (const turn of [1, -1]) { // hook A, then hook B turned 180° about the ring's axis
+    const P = (x, y, z) => mb.v(turn * x, yTop - z, turn * y);
+    const S = solids(mb, P);
+    const zA = h.Rk;          // hinge axis height
+    const yA = -h.yh;         // hinge chord
+    // Pin bar across the hole (ring part), running into the ring's wall at both ends.
+    const xEnd = Math.sqrt(Math.max((n.rIn + 1.2) ** 2 - h.yh ** 2, 0));
+    S.tubeX(-xEnd, xEnd, yA, zA, h.pinR);
+    // Collars on the pin either side of the knuckle (ring part), so the hook can't slide along it.
+    S.tubeX(h.knuckle[0] - h.g - h.collarW, h.knuckle[0] - h.g, yA, zA, h.collarR);
+    S.tubeX(h.knuckle[1] + h.g, h.knuckle[1] + h.g + h.collarW, yA, zA, h.collarR);
+    // Knuckle tube around the pin (hook part).
+    S.tubeX(h.knuckle[0], h.knuckle[1], yA, zA, h.Rk, h.pinR + h.g);
+    // The C plate, from its foot (by the hinge) around to its tip, flat on the bed.
+    const cy = yA + h.rOut;
+    const N = Math.max(24, Math.round(((h.a1 - h.a0) * h.rOut) / step));
+    const pairs = [];
+    for (let j = 0; j <= N; j++) {
+      const a = h.a0 + ((h.a1 - h.a0) * j) / N;
+      pairs.push([[h.cx + h.rOut * Math.cos(a), cy + h.rOut * Math.sin(a)], [h.cx + h.rIn2 * Math.cos(a), cy + h.rIn2 * Math.sin(a)]]);
     }
-    upper = row;
+    S.stripPrism(pairs, 0, h.T);
+    // Foot: joins the C's start to the knuckle tube.
+    S.box(h.cx + 1.2 * h.k, h.cx + 3.7 * h.k, yA + h.clear, yA + h.clear + 1.4 * h.k, 0, h.T);
   }
-  const tip = mb.v(rp, n.yPostTip, 0);
-  for (let j = 0; j < P; j++) mb.tri(upper[j], upper[(j + 1) % P], tip);
 }
 
 /**
