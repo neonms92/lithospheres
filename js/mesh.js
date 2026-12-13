@@ -42,13 +42,12 @@ function flatOpening(dia, R, Ri) {
 /** Dimensions of the String Light neck and hook ring. All radii in mm, use orientation (neck up). */
 export function stringLightParts(p, R, Ri) {
   const g = Math.max(0.15, p.gap ?? 0.4);                 // print-in-place clearance
-  // Hook: a fully open hole (for the bulb to move in) with four posts hanging from the ring's
-  // underside right beside the hole's edge, each flaring into a small cone to keep the wire on.
+  // Hook: a fully open hole (for the bulb to move in) with a post hanging from the ring's
+  // underside right beside the hole's edge, flaring into a small cone to keep the wire on.
   const rIn = Math.max(4, (p.opening ?? 20) / 2);           // opening radius
   const postR = 2.5;                                        // post radius
   const rp = rIn + postR;                                   // post centre: its inner face is flush with the hole
   const postLen = 8;                                        // post length below the ring
-  const posts = 4;                                          // posts evenly around the hole (spares in case one breaks)
   const coneR = postR + 1.5;                                // flare radius (45° flare)
   const coneTip = 1.2;                                      // straight band at the flare's rim
   const slotW = rIn * 2;                                    // (kept for older callers)
@@ -87,7 +86,7 @@ export function stringLightParts(p, R, Ri) {
   const yPostTip = yBot - postLen - (coneR - postR) - coneTip;
   const fits = rIn < rFl && Ri > 5 && yPostTip > -Ri * 0.8 && rTop + 1.5 < R * 0.97 && yNeckBottom > -Ri * 0.5 && capTheta <= Math.PI / 3;
   return {
-    g, rIn, slotW, arcIn, arcOut, rA, postR, rp, posts, postLen, coneR, coneTip, yPostTip, rOut, H, chamfer, rNi, rNo, rL, rFl, rTop, yTop, yTip, yWallBottom, yNeckBottom,
+    g, rIn, slotW, arcIn, arcOut, rA, postR, rp, postLen, coneR, coneTip, yPostTip, rOut, H, chamfer, rNi, rNo, rL, rFl, rTop, yTop, yTip, yWallBottom, yNeckBottom,
     fits, capTheta, overhangDeg: 90 - capTheta * 180 / Math.PI,
     // Profile from the sphere's outer edge (at capTheta) to its inner edge: cap, top face, lip,
     // bore, stop flange, then the recessed neck tube back up to the inside of the cap.
@@ -307,25 +306,14 @@ function buildHookRing(mb, n, res) {
   if (rCh > n.rA + 1e-6) { span(n.rA, rCh, 0.5); span(rCh, n.rOut, 0.5); }
   else { span(n.rA, n.rOut, 0.5); }
 
-  // Columns at fixed angles. NPOSTS posts sit evenly around the hole; each post's footprint spans
-  // `pc` columns starting at column base[q], followed by plain columns up to the next post.
-  const NPOSTS = n.posts;
+  // Columns at fixed angles; the first `pc` columns span the post's footprint.
   const step = Math.max(res, 0.3);
   const beta = Math.asin(Math.min(n.postR / n.rp, 0.9));
-  const sector = (2 * Math.PI) / NPOSTS;
   const pc = Math.max(4, Math.round((2 * beta * n.rp) / step));
-  const gc = Math.max(8, Math.round(((sector - 2 * beta) * n.rOut) / step));
-  const angs = [], postOf = [], base = [], centres = [];
-  for (let q = 0; q < NPOSTS; q++) {
-    const c = q * sector;
-    centres.push(c);
-    base.push(angs.length);
-    for (let j = 0; j < pc; j++) { angs.push(c - beta + (2 * beta * j) / pc); postOf.push(q); }
-    for (let j = 0; j < gc; j++) { angs.push(c + beta + ((sector - 2 * beta) * j) / gc); postOf.push(-1); }
-  }
-  const K = angs.length;
-  const angle = (k) => angs[k % K];
-  const postCell = (i, k) => i >= i0 && i < i1 && postOf[k] >= 0;
+  const gc = Math.max(24, Math.round(((2 * Math.PI - 2 * beta) * n.rOut) / step));
+  const K = pc + gc;
+  const angle = (k) => (k < pc ? -beta + (2 * beta * k) / pc : beta + ((2 * Math.PI - 2 * beta) * (k - pc)) / gc);
+  const postCell = (i, k) => i >= i0 && i < i1 && k < pc;
 
   const T = [], B = [];
   radii.forEach((r, i) => {
@@ -356,8 +344,16 @@ function buildHookRing(mb, n, res) {
     wall(T[last][k1], T[last][k], B[last][k1], B[last][k]);         // outer edge
   }
 
-  // Each post: its footprint's outline on the ring's underside, lofted down to a round post,
-  // then a 45° flare and a flat end.
+  // The post: its footprint's outline on the ring's underside, lofted down to a round post, then a 45° flare and a flat end.
+  const loop = [];
+  for (let k = 0; k < pc; k++) loop.push([i0, k]);
+  for (let i = i0; i < i1; i++) loop.push([i, pc]);
+  for (let k = pc; k > 0; k--) loop.push([i1, k]);
+  for (let i = i1; i > i0; i--) loop.push([i, 0]);
+  loop.reverse();
+  const cx = n.rp; // post centre (x, z) = (rp, 0)
+  const pts = loop.map(([i, k]) => [radii[i] * Math.cos(angle(k)), radii[i] * Math.sin(angle(k))]);
+  const dirs = pts.map(([x, z]) => Math.atan2(z, x - cx));
   const yRound = yBot - 1;
   const yFlare = yBot - n.postLen;
   const rows = [
@@ -366,29 +362,18 @@ function buildHookRing(mb, n, res) {
     [n.coneR, yFlare - (n.coneR - n.postR)],
     [n.coneR, n.yPostTip],
   ];
-  for (let q = 0; q < NPOSTS; q++) {
-    const k0 = base[q];
-    const loop = [];
-    for (let k = k0; k < k0 + pc; k++) loop.push([i0, k]);
-    for (let i = i0; i < i1; i++) loop.push([i, (k0 + pc) % K]);
-    for (let k = k0 + pc; k > k0; k--) loop.push([i1, k % K]);
-    for (let i = i1; i > i0; i--) loop.push([i, k0]);
-    loop.reverse();
-    const cx = n.rp * Math.cos(centres[q]), cz = n.rp * Math.sin(centres[q]);
-    const dirs = loop.map(([i, k]) => Math.atan2(radii[i] * Math.sin(angle(k)) - cz, radii[i] * Math.cos(angle(k)) - cx));
-    let upper = loop.map(([i, k]) => B[i][k]);
-    const P = upper.length;
-    for (const [r, y] of rows) {
-      const row = dirs.map((d) => mb.v(cx + r * Math.cos(d), y, cz + r * Math.sin(d)));
-      for (let j = 0; j < P; j++) {
-        const j1 = (j + 1) % P;
-        wall(upper[j1], upper[j], row[j1], row[j]);
-      }
-      upper = row;
+  let upper = loop.map(([i, k]) => B[i][k]);
+  const P = upper.length;
+  for (const [r, y] of rows) {
+    const row = dirs.map((d) => mb.v(cx + r * Math.cos(d), y, r * Math.sin(d)));
+    for (let j = 0; j < P; j++) {
+      const j1 = (j + 1) % P;
+      wall(upper[j1], upper[j], row[j1], row[j]);
     }
-    const tip = mb.v(cx, n.yPostTip, cz);
-    for (let j = 0; j < P; j++) mb.tri(upper[j], upper[(j + 1) % P], tip);
+    upper = row;
   }
+  const tip = mb.v(cx, n.yPostTip, 0);
+  for (let j = 0; j < P; j++) mb.tri(upper[j], upper[(j + 1) % P], tip);
 }
 
 /**
