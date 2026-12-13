@@ -171,6 +171,7 @@ export class Designer extends EventTarget {
   hitTest(px, py) {
     for (let k = this.items.length - 1; k >= 0; k--) {
       const it = this.items[k];
+      if (it.hidden) continue;
       const [lx, ly] = this.toLocal(it, px, py);
       const [hw, hh] = this.halfSize(it);
       const round = it.type === 'circle' && it.crop?.shape !== 'rect';
@@ -222,7 +223,7 @@ export class Designer extends EventTarget {
       ctx.drawImage(this._bgLayer, 0, 0);
     }
     drawScenery(ctx, this.layers, SRC_W, SRC_H, (y) => this.stretchAt(y));
-    for (const it of this.items) this._drawItem(ctx, it);
+    for (const it of this.items) if (!it.hidden) this._drawItem(ctx, it);
     ctx.restore();
   }
 
@@ -380,6 +381,7 @@ export class Designer extends EventTarget {
 
     // Selection outlines; handles only when a single item is selected.
     for (const other of this.selectedItems) {
+      if (other.hidden) continue;
       if (other.id === this.selectedId && this.selectedIds.size === 1) continue;
       const [hw, hh] = this.halfSize(other);
       const corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => this.toSource(other, x, y));
@@ -395,7 +397,7 @@ export class Designer extends EventTarget {
       ctx.setLineDash([]);
     }
     const it = this.selectedIds.size === 1 ? this.selected : null;
-    if (it) {
+    if (it && !it.hidden) {
       const [hw, hh] = this.halfSize(it);
       const corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => this.toSource(it, x, y));
       ctx.strokeStyle = '#00aaff';
@@ -427,7 +429,7 @@ export class Designer extends EventTarget {
 
   _handleAt(px, py, touch = false) {
     const it = this.selectedIds.size === 1 ? this.selected : null;
-    if (!it) return null;
+    if (!it || it.hidden) return null;
     const k = this.display.getBoundingClientRect().width / SRC_W; // source px → css px
     const tol = (touch ? HANDLE * 2 : HANDLE) / k; // fingers need a bigger target
     const [hw, hh] = this.halfSize(it);
