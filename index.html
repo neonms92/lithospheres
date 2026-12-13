@@ -19,7 +19,7 @@
 </head>
 <body>
   <header class="topbar">
-    <h1>Lithospheres <span>lithophane sphere designer</span></h1>
+    <h1>Lithospheres</h1>
     <div class="actions">
       <span class="undo-redo">
         <button id="btnUndo" class="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 3.5L2.5 6.5l3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
@@ -42,9 +42,9 @@
         <h2>Images</h2>
         <label class="file-btn">
           <input autocomplete="off" type="file" id="imageUpload" accept="image/*" multiple hidden>
-          <span>Upload images…</span>
+          <span id="uploadLabel">Upload Images (or Paste anywhere)…</span>
         </label>
-        <p class="hint">Or paste an image anywhere on the page (Ctrl/Cmd+V). Click a thumbnail to cut a circle or rectangle from it, or use it as the background.</p>
+        <button id="btnPasteClipboard" hidden>Paste from Clipboard</button>
         <div id="library" class="library"></div>
       </section>
 
@@ -65,7 +65,7 @@
           <label class="check" title="Repeat the image left/right so it covers the whole sphere when shifted"><input autocomplete="off" type="checkbox" id="bgWrap" checked> Repeat around sphere</label>
         </div>
         <p class="hint">Drag empty space on the design to shift the background; scroll or pinch there to zoom it.</p>
-        <p class="hint">Border lines: drag the orange <b>cut</b> lines to set where the image stops (solid background colour beyond them), and the green <b>fade</b> lines to set where it starts fading into the colour. Grab a line by its tab at either edge.</p>
+        <p class="hint">Border lines: drag the orange <b>cut</b> lines to set where the image stops (solid background colour beyond them), and the green <b>fade</b> lines to set where it starts fading into the colour. Grab a line by its square tab: cut tabs are at the left edge, fade tabs at the right.</p>
         <div class="row">
           <button id="bgReset" class="small">Reset position</button>
           <button id="bgBandsReset" class="small">Reset border lines</button>
@@ -112,7 +112,7 @@
         <div class="pane-head">
           <h2>Lithophane source</h2>
           <div class="row tight">
-            <label class="check" title="Stretch items horizontally by latitude so they look round on the sphere"><input autocomplete="off" type="checkbox" id="roundOnSphere" checked> Keep shapes round on sphere</label>
+            <label class="check" title="Stretch items horizontally by latitude so they look round on the sphere"><input autocomplete="off" type="checkbox" id="roundOnSphere" checked> Keep shapes round-ish on sphere</label>
             <label class="check" title="Show what the printer sees"><input autocomplete="off" type="checkbox" id="grayscale"> Grayscale</label>
           </div>
         </div>
@@ -164,6 +164,11 @@
               <option value="model">Model</option>
               <option value="section">Cut-away</option>
             </select>
+            <span id="lightingControls" class="lighting-controls">
+              <input autocomplete="off" type="color" id="pLightColor" value="#37aae1" title="Light color">
+              <label title="Brightness">Brightness <input autocomplete="off" type="range" id="pExposure" min="0.2" max="4" step="0.05" value="1.2"></label>
+              <label title="Material opacity">Opacity <input autocomplete="off" type="range" id="pAttenuation" min="0.3" max="4" step="0.05" value="1.4"></label>
+            </span>
             <label class="check" id="lightOnLabel"><input autocomplete="off" type="checkbox" id="lightOn" checked> Light on</label>
             <label class="check"><input autocomplete="off" type="checkbox" id="autoRotate" checked> Spin</label>
             <button id="btnResetCamera" class="small" title="Put the camera back to the default view">Reset camera</button>
@@ -204,7 +209,7 @@
                 <option value="inside">Inside (smooth outside)</option>
                 <option value="outside">Outside (smooth inside)</option>
                 <option value="shared">Shared (half on each side)</option>
-                <option value="dynamic">Dynamic (inside at the print's bottom, outside at its top)</option>
+                <option value="dynamic" selected>Dynamic (inside at the print's bottom, outside at its top)</option>
               </select>
             </label>
             <label>Contrast curve (gamma) <input autocomplete="off" type="number" id="pGamma" value="1.0" min="0.2" max="4" step="0.1"></label>
@@ -216,14 +221,6 @@
                 <option value="0.25">Extra fine (0.25 mm, big file)</option>
               </select>
             </label>
-          </div>
-          <div id="lightingSection">
-          <h3>Preview lighting</h3>
-          <div class="grid">
-            <label>Light color <input autocomplete="off" type="color" id="pLightColor" value="#37aae1"></label>
-            <label>Brightness <input autocomplete="off" type="range" id="pExposure" min="0.2" max="4" step="0.05" value="1.2"></label>
-            <label>Material opacity <input autocomplete="off" type="range" id="pAttenuation" min="0.3" max="4" step="0.05" value="1.4"></label>
-          </div>
           </div>
           <p id="stlStatus" class="hint"></p>
         </div>

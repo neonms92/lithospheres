@@ -97,6 +97,29 @@ for (const id of Object.values(paramIds)) {
 }
 $('lightOn').addEventListener('change', applyParams);
 // Each preset's default backlight colour, applied when the preset is picked.
+// Phones and tablets have no paste shortcut to speak of, so they get a button that reads the clipboard
+// (Clipboard API read(): Safari 13.1+, Chrome 76+, Firefox 127+; the browser asks for permission).
+const touchOnly = matchMedia('(pointer: coarse) and (hover: none)').matches;
+if (touchOnly) $('uploadLabel').textContent = 'Upload Images…';
+if (touchOnly && navigator.clipboard?.read) {
+  $('btnPasteClipboard').hidden = false;
+  $('btnPasteClipboard').addEventListener('click', async () => {
+    let files = [];
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (type) files.push(new File([await item.getType(type)], `Pasted image ${new Date().toLocaleTimeString()}`, { type }));
+      }
+    } catch (err) {
+      alertMsg("Couldn't read the clipboard. Allow clipboard access when your browser asks, or copy the image again.");
+      return;
+    }
+    if (!files.length) { alertMsg('There is no image on the clipboard. Copy an image first.'); return; }
+    const n = await addFilesToLibrary(files);
+    if (n) alertMsg(`Pasted ${n} image${n > 1 ? 's' : ''} into the library.`);
+  });
+}
+
 const PRESET_LIGHT = { tealight: '#ffd9a6', stringlight: '#37aae1' }; // string light: #21a1de, 10% lighter
 $('pModel').addEventListener('change', () => {
   const c = PRESET_LIGHT[$('pModel').value];
@@ -108,8 +131,10 @@ $('btnResetCamera').addEventListener('click', () => preview.resetCamera());
 function syncViewControls() {
   const backlit = $('viewMode').value === 'backlit';
   $('lightOnLabel').hidden = !backlit;
-  $('lightingSection').hidden = !backlit;
+  $('lightingControls').hidden = !backlit;
+  $('lightingControls').style.visibility = $('lightOn').checked ? '' : 'hidden';
 }
+$('lightOn').addEventListener('change', syncViewControls);
 
 // Rebuild the real (draft-resolution) model for the Model / Cut-away views and the String Light cap.
 let modelTimer = null;

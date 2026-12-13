@@ -16,7 +16,7 @@ export const MODELS = {
   },
   stringlight: {
     label: 'String Light ornament',
-    description: 'Hangs on a Christmas light string. Print-in-place: a closed sphere with a teardrop cap and a recessed neck holding a captured, free-spinning hook ring (an open hole with a triangle bridge and a flared post the wire hooks around); prints neck-down.',
+    description: 'Hangs on a Christmas light string. Print-in-place: a closed sphere with a teardrop cap and a recessed neck holding a captured, free-spinning hook ring (two print-in-place cup hooks that fold flat in its hole and swing out to hang the ornament); prints neck-down.',
   },
 };
 

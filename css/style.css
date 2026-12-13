@@ -192,3 +192,11 @@ legend { color: var(--muted); font-size: 12px; }
   .setting { grid-template-columns: 1fr 64px auto auto auto; }
   .setting input[type="range"] { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* Preview lighting controls, beside "Light on" in the preview header */
+.lighting-controls { display: inline-flex; align-items: center; gap: 10px; }
+.lighting-controls[hidden] { display: none; }
+.lighting-controls label { flex-direction: row; align-items: center; gap: 4px; color: var(--muted); }
+.lighting-controls input[type=range] { width: 80px; }
+.lighting-controls input[type=color] { width: 32px; height: 26px; padding: 0 2px; }
+#btnPasteClipboard { width: 100%; margin-top: 8px; }
