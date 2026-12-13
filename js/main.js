@@ -19,7 +19,7 @@ let library = [];
 // ---------------------------------------------------------------- parameters
 const paramIds = {
   model: 'pModel', tealightDiameter: 'pTealightDia', tealightClearance: 'pTealightClear',
-  ringDepth: 'pRingDepth', wireSlot: 'pWireSlot', overhang: 'pOverhang', gap: 'pGap',
+  ringDepth: 'pRingDepth', opening: 'pOpening', overhang: 'pOverhang', gap: 'pGap',
   diameter: 'pDiameter', tMin: 'pTMin', tMax: 'pTMax', topOpening: 'pTop',
   collar: 'pCollar', reliefSide: 'pRelief', gamma: 'pGamma', resolution: 'pResolution',
   lightColor: 'pLightColor', exposure: 'pExposure', attenuation: 'pAttenuation',
@@ -79,8 +79,8 @@ function applyParams() {
       ? ` (the cap starts at ${n.overhangDeg.toFixed(0)}° because the neck needs the room)` : '';
     $('modelInfo').textContent = `Neck opening Ø ${(2 * n.rTop).toFixed(1)} mm, hook ring Ø ${(2 * n.rOut).toFixed(1)} mm, total height ${height(n.height)} mm, `
       + `max overhang ${n.overhangDeg.toFixed(0)}°${capped}. Prints neck-down with the hook ring captured inside. `
-      + 'Pass the light string\'s wire through the gap and around the post; the flared tip keeps it from slipping off.'
-      + (n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter or shrink the wire gap.');
+      + 'Hang the bulb through the opening and loop the string\'s wire around the post at its edge; the flared tip keeps it from slipping off.'
+      + (n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter or shrink the opening.');
   }
   scheduleModelRefresh();
   const warn = [];
