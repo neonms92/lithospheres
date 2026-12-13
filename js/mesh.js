@@ -330,11 +330,8 @@ export function cupHookLayout(rIn, H, g) {
     if (s < sIn) { const t = s / sIn; return rho1 - dIn * (1 - t * t * (3 - 2 * t)); }
     if (s <= s1) return rho1;
     if (s >= Math.PI) return rhoTop;
-    // Ease in quickly, then ease out over the rest, gently enough that the band never bends the
-    // wrong way (no bump where it settles onto the inner arc).
-    const L = Math.PI - s1, w1 = 0.4, m = (2 * (rho1 - rhoTop)) / L;
-    if (s < s1 + w1) return rho1 - (m * (s - s1) ** 2) / (2 * w1);
-    return rhoTop + (m * (Math.PI - s) ** 2) / (2 * (L - w1));
+    const t = (s - s1) / (Math.PI - s1);
+    return rho1 - (rho1 - rhoTop) * t * t * (3 - 2 * t);
   };
   // The ring's flat must reach past the notch and the ring-side knuckles.
   const rNeed = Math.max(Math.hypot(W, ra + back), Math.hypot(Lm / 2 + ct + e, ra + r)) + 1.2;
