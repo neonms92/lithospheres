@@ -98,6 +98,9 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
   border-radius: 6px; cursor: pointer; background: var(--panel-2);
 }
 .layers li.active { border-color: var(--accent); }
+.layers li.hidden-layer > :not(.row-actions) { opacity: .4; }
+.layers li .row-actions { margin-left: auto; display: inline-flex; gap: 4px; }
+.layers li .row-actions .icon-btn.off { color: var(--muted); }
 .layers li canvas { width: 28px; height: 28px; border-radius: 50%; }
 .layers li .swatch { width: 28px; text-align: center; font-weight: 700; }
 .layers .empty { color: var(--muted); font-size: 12px; }

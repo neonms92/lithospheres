@@ -584,16 +584,16 @@ function shiftSelected(delta) {
 $('selDelete').addEventListener('click', deleteSelected);
 $('selUp').addEventListener('click', () => shiftSelected(1));
 $('selDown').addEventListener('click', () => shiftSelected(-1));
+/** Add a copy of a layer, offset a little, and return it. */
+function duplicateItem(it) {
+  const copy = { ...it, crop: it.crop && { ...it.crop }, links: it.links && { ...it.links }, id: newId(), x: (it.x + 60) % SRC_W, y: Math.min(it.y + 40, SRC_H) };
+  designer.addItem(copy);
+  return copy;
+}
 $('selDup').addEventListener('click', () => {
   const src = selItems();
   if (!src.length) return;
-  const ids = [];
-  for (const it of src) {
-    const copy = { ...it, crop: it.crop && { ...it.crop }, links: it.links && { ...it.links }, id: newId(), x: (it.x + 60) % SRC_W, y: Math.min(it.y + 40, SRC_H) };
-    designer.addItem(copy);
-    ids.push(copy.id);
-  }
-  designer.setSelection(ids);
+  designer.setSelection(src.map((it) => duplicateItem(it).id));
 });
 async function recut(it) {
   if (!it || it.type !== 'circle') return;
@@ -642,8 +642,7 @@ window.addEventListener('keydown', (e) => {
 // runs automatically after each item is added.
 let autoArrange = true;
 let arrangedAt = new Map(); // id -> [x, y] where Arrange put it
-function arrangeLayers() {
-  const items = designer.items;
+function arrangeLayers(items = designer.items, fresh = true) {
   const n = items.length;
   if (!n) return;
   const gap = SRC_W / n;
@@ -682,7 +681,7 @@ function arrangeLayers() {
     offset = Math.min(want, maxOffset);
   }
   const crowded = offset > 0.5;
-  arrangedAt = new Map();
+  if (fresh) arrangedAt = new Map();
   items.forEach((it, i) => {
     it.x = (i + 0.5) * gap;
     it.y = SRC_H / 2 + (crowded ? (i % 2 ? offset : -offset) : 0);
@@ -708,18 +707,28 @@ function syncSelectMode() {
 designer.addEventListener('multimode', syncSelectMode);
 $('btnSelectMode').addEventListener('click', () => designer.setMultiMode(!designer.multiMode));
 $('btnSelectAll').addEventListener('click', () => designer.selectAll());
-$('btnArrange').addEventListener('click', () => { autoArrange = true; arrangeLayers(); });
+// The button arranges the selected layers when two or more are selected, otherwise all of them
+// (and then keeps arranging new cut-outs automatically until a layer is moved again).
+$('btnArrange').addEventListener('click', () => {
+  const sel = designer.selectedItems;
+  if (sel.length >= 2) { arrangeLayers(sel, false); return; }
+  autoArrange = true;
+  arrangeLayers();
+});
 {
   const add = designer.addItem.bind(designer);
   designer.addItem = (item) => {
-    // New layers start with every setting linked to the first layer (duplicates keep their own links).
-    if (!item.links) item.links = Object.fromEntries(SETTINGS.map((s) => [s.key, true]));
+    // New cut-outs start with every setting linked to the first layer (duplicates keep their own
+    // links) and are arranged automatically. Text stays where it's placed, unlinked.
+    const isText = item.type === 'text';
+    if (!item.links && !isText) item.links = Object.fromEntries(SETTINGS.map((s) => [s.key, true]));
     add(item);
-    if (autoArrange) arrangeLayers();
+    if (autoArrange && !isText) arrangeLayers(designer.items.filter((x) => x.type !== 'text'));
   };
 }
 
 let listLongPressAt = 0;
+const label = (text) => { const s = document.createElement('span'); s.textContent = text; return s; };
 function renderLayers() {
   const ol = $('layerList');
   ol.innerHTML = '';
@@ -741,14 +750,32 @@ function renderLayers() {
       c.getContext('2d').drawImage(it.canvas, 28 - 28 * Math.min(1, ar), 28 - 28 * Math.min(1, 1 / ar), 56 * Math.min(1, ar), 56 * Math.min(1, 1 / ar));
       const shape = it.crop?.shape === 'rect' ? 'Rectangle' : 'Circle';
       if (it.crop?.shape === 'rect') c.style.borderRadius = '4px';
-      li.append(c, document.createTextNode(`${shape}${it.crop ? ` (${it.crop.fade === 'none' ? 'hard edge' : `fade to ${it.crop.fade}`})` : ''}`));
+      li.append(c, label(`${shape}${it.crop ? ` (${it.crop.fade === 'none' ? 'hard edge' : `fade to ${it.crop.fade}`})` : ''}`));
     } else {
       const s = document.createElement('span');
       s.className = 'swatch';
       s.textContent = 'T';
       s.style.fontFamily = `"${it.font}"`;
-      li.append(s, document.createTextNode(`“${it.text.slice(0, 24)}” · ${it.font}`));
+      li.append(s, label(`“${it.text.slice(0, 24)}” · ${it.font}`));
     }
+    // Row buttons: duplicate, and hide/show (hidden layers aren't drawn, previewed or exported).
+    const actions = document.createElement('span');
+    actions.className = 'row-actions';
+    const dup = iconButton('copy', 'Duplicate this layer');
+    dup.addEventListener('click', (e) => { e.stopPropagation(); duplicateItem(it); });
+    const eye = iconButton(it.hidden ? 'eyeOff' : 'eye', it.hidden ? 'Hidden: click to show' : 'Hide this layer');
+    eye.classList.toggle('off', !!it.hidden);
+    eye.setAttribute('aria-pressed', String(!!it.hidden));
+    eye.addEventListener('click', (e) => {
+      e.stopPropagation();
+      it.hidden = !it.hidden;
+      designer.changed();
+      renderLayers();
+    });
+    for (const b of [dup, eye]) b.addEventListener('pointerdown', (e) => e.stopPropagation());
+    actions.append(dup, eye);
+    li.append(actions);
+    if (it.hidden) li.classList.add('hidden-layer');
     li.addEventListener('click', (e) => {
       if (performance.now() - listLongPressAt < 1000) { listLongPressAt = 0; return; } // the click that ends a long-press
       if (e.shiftKey && designer.selected) {
@@ -800,7 +827,17 @@ function fileBase() {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
   return slug || 'lithosphere';
 }
-$('projectName').addEventListener('input', () => markDirty());
+/** Local date and time for file names: YYYYMMDD-HHMMSS. */
+function stamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+/** Browser tab title: "Name - Lithospheres", or just "Lithospheres" without a name. */
+function syncTitle() {
+  const name = $('projectName').value.trim();
+  document.title = name ? `${name} - Lithospheres` : 'Lithospheres';
+}
+$('projectName').addEventListener('input', () => { syncTitle(); markDirty(); });
 
 function download(blob, name) {
   const a = document.createElement('a');
@@ -813,7 +850,14 @@ function download(blob, name) {
 }
 
 // ---------------------------------------------------------------- STL export
+/** Before exporting: if any layers are hidden, ask whether to go ahead without them. */
+function confirmHiddenLayers(what) {
+  const n = designer.items.filter((it) => it.hidden).length;
+  if (!n) return true;
+  return confirm(`${n} hidden layer${n > 1 ? 's are' : ' is'} not included in the ${what}. Export anyway?\n\nShow ${n > 1 ? 'them' : 'it'} with the eye button in the Layers list to include ${n > 1 ? 'them' : 'it'}.`);
+}
 $('btnExportStl').addEventListener('click', async () => {
+  if (!confirmHiddenLayers('STL')) return;
   const p = readParams();
   if (p.tMin >= p.tMax) { alertMsg('Min thickness must be less than max thickness.'); return; }
   busy('Building mesh…');
@@ -827,7 +871,7 @@ $('btnExportStl').addEventListener('click', async () => {
     busy(`Writing STL (${mesh.triangleCount.toLocaleString()} triangles)…`);
     await nextFrame();
     const stl = meshToBinarySTL(mesh);
-    download(new Blob([stl], { type: 'model/stl' }), `${fileBase()}-${p.model}-${Math.round(p.diameter)}mm.stl`);
+    download(new Blob([stl], { type: 'model/stl' }), `${fileBase()}-${p.model}-${Math.round(p.diameter)}mm-${stamp()}.stl`);
     const mb = (stl.byteLength / 1e6).toFixed(1);
     alertMsg(`STL exported: ${mesh.triangleCount.toLocaleString()} triangles, ${mb} MB, built in ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
   } catch (err) {
@@ -839,6 +883,7 @@ $('btnExportStl').addEventListener('click', async () => {
 });
 
 $('btnExportPng').addEventListener('click', () => {
+  if (!confirmHiddenLayers('design PNG')) return;
   designer.renderSource();
   designer.source.toBlob((b) => download(b, `${fileBase()}-design.png`), 'image/png');
 });
@@ -875,6 +920,7 @@ async function deserialise(data) {
     library.push({ ...l, img: await loadImage(l.src) });
   }
   $('projectName').value = typeof data.name === 'string' ? data.name : '';
+  syncTitle();
   writeParams(data.params || {});
   designer.roundOnSphere = data.roundOnSphere !== false;
   $('roundOnSphere').checked = designer.roundOnSphere;
@@ -926,7 +972,7 @@ async function deserialise(data) {
 }
 
 $('btnSaveProject').addEventListener('click', () => {
-  download(new Blob([JSON.stringify(serialise())], { type: 'application/json' }), `${fileBase()}.json`);
+  download(new Blob([JSON.stringify(serialise())], { type: 'application/json' }), `${fileBase()}-${stamp()}.json`);
   unsaved = false;
   writeAutosave();
 });
@@ -948,7 +994,8 @@ $('projectFile').addEventListener('change', async (e) => {
     restoring = true;
     await deserialise(JSON.parse(await f.text()));
     // Older files have no name: take it from the file name.
-    if (!$('projectName').value) $('projectName').value = f.name.replace(/\.json$/i, '');
+    if (!$('projectName').value) $('projectName').value = f.name.replace(/\.json$/i, '').replace(/-\d{8}-\d{6}$/, '');
+    syncTitle();
     restoring = false;
     unsaved = false;
     writeAutosave();
