@@ -143,8 +143,26 @@ export function deriveGeometry(p) {
     collarTop: theta0 > 0 ? theta0 + collarAng : -1,
     collarBottom: theta1 < Math.PI ? theta1 - collarAng : 10,
     gamma: p.gamma > 0 ? p.gamma : 1,
-    reliefSide: p.reliefSide === 'outside' ? 'outside' : 'inside',
+    reliefSide: ['outside', 'shared', 'dynamic'].includes(p.reliefSide) ? p.reliefSide : 'inside',
   };
+}
+
+/**
+ * How much of the relief is on the outside at polar angle theta: 0 = all inside (smooth outside),
+ * 1 = all outside, 0.5 = shared. "Dynamic" follows the height in the print orientation: inside at
+ * the bottom (where outward bumps would start in mid-air), shared at the equator, outside at the
+ * top. The String Light prints neck-down (upside down), the Tealight sits on its bottom rim.
+ */
+export function outerShare(g, theta) {
+  switch (g.reliefSide) {
+    case 'outside': return 1;
+    case 'shared': return 0.5;
+    case 'dynamic': {
+      const c = Math.cos(theta);
+      return g.model === 'stringlight' ? (1 - c) / 2 : (1 + c) / 2;
+    }
+    default: return 0;
+  }
 }
 
 /** Design-canvas v (0 = top edge = north pole, 1 = bottom edge = south pole) for a polar angle. */
@@ -197,10 +215,14 @@ function buildShell(mb, g, params, sample) {
   const smoothStep = 4; // the smooth surface needs far fewer rows than the relief surface
 
   const isPole = (theta) => theta < 1e-9 || theta > Math.PI - 1e-9;
-  const reliefRadius = (t) => (g.reliefSide === 'inside' ? g.R - t : g.R - g.tMax + t);
-  const smoothRadius = g.reliefSide === 'inside' ? g.R : g.R - g.tMax;
-  const reliefAt = (u, v, theta) => reliefRadius(thicknessAt(g, sample(u, v), theta));
-  const smoothAt = () => smoothRadius;
+  // The relief (tMax - t) is pressed in from the outer skin by (1 - s) and from the inner skin by s,
+  // where s is the outside share; the wall is always t thick. Pure inside/outside keeps one skin smooth.
+  const share = (theta) => outerShare(g, theta);
+  const outerAt = (u, v, theta) => g.R - share(theta) * (g.tMax - thicknessAt(g, sample(u, v), theta));
+  const innerAt = (u, v, theta) => {
+    const t = thicknessAt(g, sample(u, v), theta);
+    return g.R - t + share(theta) * (t - g.tMax);
+  };
 
   // A row is an array of N vertex indices (a pole row repeats one vertex N times).
   const makeRow = (theta, radiusAt) => {
@@ -237,9 +259,9 @@ function buildShell(mb, g, params, sample) {
   };
 
   // The outer and inner skins may span slightly different angles (flat openings).
-  const inside = g.reliefSide === 'inside';
-  const outerRows = rowsFor(g.theta0, g.theta1, inside ? smoothAt : reliefAt, inside ? smoothStep : 1);
-  const innerRows = rowsFor(g.theta0Inner, g.theta1Inner, inside ? reliefAt : smoothAt, inside ? 1 : smoothStep);
+  const smoothOuter = g.reliefSide === 'inside', smoothInner = g.reliefSide === 'outside';
+  const outerRows = rowsFor(g.theta0, g.theta1, outerAt, smoothOuter ? smoothStep : 1);
+  const innerRows = rowsFor(g.theta0Inner, g.theta1Inner, innerAt, smoothInner ? smoothStep : 1);
 
   const stitch = (rows, outward) => {
     for (let i = 0; i < rows.length - 1; i++) {
