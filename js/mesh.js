@@ -42,20 +42,21 @@ function flatOpening(dia, R, Ri) {
 /** Dimensions of the String Light neck and hook ring. All radii in mm, use orientation (neck up). */
 export function stringLightParts(p, R, Ri) {
   const g = Math.max(0.15, p.gap ?? 0.4);                 // print-in-place clearance
-  // Hook: an open hole bridged by one solid triangle (edge → centre) carrying a post that
-  // hangs toward the sphere's centre and flares into a small cone to keep the wire on.
+  // Hook: a fully open hole (for the bulb to move in) with a post hanging from the ring's
+  // underside right beside the hole's edge, flaring into a small cone to keep the wire on.
+  const rIn = Math.max(4, (p.opening ?? 20) / 2);           // opening radius
   const postR = 2.5;                                        // post radius
-  const slotW = Math.max(2, p.wireSlot ?? 8);               // open gap between the post and the hole edge
-  const rIn = postR + slotW;                                // hole radius
-  const wedge = Math.PI / 6;                                // triangle half-angle (60° triangle)
+  const rp = rIn + postR;                                   // post centre: its inner face is flush with the hole
   const postLen = 8;                                        // post length below the ring
   const coneR = postR + 1.5;                                // flare radius (45° flare)
   const coneTip = 1.2;                                      // straight band at the flare's rim
-  const arcIn = rIn, arcOut = rIn;                          // (kept for older callers)
-  const rA = rIn + 2.5;                                     // flat top of the ring ends here…
+  const slotW = rIn * 2;                                    // (kept for older callers)
+  const arcIn = rIn, arcOut = rIn;
   const H = Math.max(3, p.ringDepth ?? 4);                  // ring depth
   const cone = Math.min(2.5, H * 0.55);                     // …then a 45° bearing cone on top
   const chamfer = Math.min(1.5, H - cone - 0.3);            // 45° chamfer under the outer edge rests on the stop
+  // The ring is just wide enough that the post's flare clears the neck's stop flange as it spins.
+  const rA = Math.max(rIn + 2.5, rp + coneR + g + chamfer - cone); // flat top of the ring ends here…
   const rOut = rA + cone;
   const wall = Math.max(1.2, p.neckWall ?? 2);
   const rNi = rOut + g;                                     // neck bore
@@ -85,7 +86,7 @@ export function stringLightParts(p, R, Ri) {
   const yPostTip = yBot - postLen - (coneR - postR) - coneTip;
   const fits = rIn < rFl && Ri > 5 && yPostTip > -Ri * 0.8 && rTop + 1.5 < R * 0.97 && yNeckBottom > -Ri * 0.5 && capTheta <= Math.PI / 3;
   return {
-    g, rIn, slotW, arcIn, arcOut, rA, postR, wedge, postLen, coneR, coneTip, yPostTip, rOut, H, chamfer, rNi, rNo, rL, rFl, rTop, yTop, yTip, yWallBottom, yNeckBottom,
+    g, rIn, slotW, arcIn, arcOut, rA, postR, rp, postLen, coneR, coneTip, yPostTip, rOut, H, chamfer, rNi, rNo, rL, rFl, rTop, yTop, yTip, yWallBottom, yNeckBottom,
     fits, capTheta, overhangDeg: 90 - capTheta * 180 / Math.PI,
     // Profile from the sphere's outer edge (at capTheta) to its inner edge: cap, top face, lip,
     // bore, stop flange, then the recessed neck tube back up to the inside of the cap.
@@ -276,12 +277,12 @@ function buildShell(mb, g, params, sample) {
 }
 
 /**
- * The String Light hook ring: a washer that spins inside the neck. Its middle is an open hole
- * bridged by one solid triangle running from the hole's edge to the centre, where a post hangs
- * down toward the sphere's centre and flares into a small 45° cone. The light string's wire goes
- * through the gap and around the post; the cone keeps it from sliding off. The ring's outer edge
- * is a 45° cone the neck lip rests on, so it prints in place (flat face on the bed, post up)
- * without supports. One closed, manifold shell.
+ * The String Light hook ring: a washer that spins inside the neck around a fully open hole.
+ * A post hangs from the ring's underside right beside the hole's edge (toward the sphere's
+ * centre) and flares into a small 45° cone, so the light string's wire can loop around it while
+ * the bulb has the whole opening to move in. The ring is just wide enough that the flared post
+ * clears the neck's stop flange as it spins. The outer edge is a 45° cone the neck lip rests on,
+ * so it prints in place (flat face on the bed, post up) without supports. One closed shell.
  */
 function buildHookRing(mb, n, res) {
   const yTop = n.yTop, yBot = n.yTop - n.H;
@@ -289,32 +290,30 @@ function buildHookRing(mb, n, res) {
   const rCh = n.rOut - n.chamfer;
   const bottomAt = (r) => (r <= rCh ? yBot : yBot + (r - rCh));
 
-  // Ring radii from the post's edge outward, including every feature edge exactly.
+  // Ring radii, including the hole, the post's footprint and every feature edge exactly.
   const radii = [];
   const span = (a, b, maxStep) => {
+    if (radii.length && b - a < 1e-6) return;
     const k = Math.max(1, Math.ceil((b - a) / maxStep));
     for (let i = radii.length ? 1 : 0; i <= k; i++) radii.push(a + ((b - a) * i) / k);
   };
-  span(n.postR, n.rIn, 0.8);
-  span(n.rIn, n.rA, 0.8);
+  const p0 = n.rp - n.postR, p1 = n.rp + n.postR;
+  span(n.rIn, p0, 0.8);
+  const i0 = radii.length ? radii.length - 1 : 0;
+  span(p0, p1, 0.8);
+  const i1 = radii.length - 1;
+  span(p1, n.rA, 0.8);
   if (rCh > n.rA + 1e-6) { span(n.rA, rCh, 0.5); span(rCh, n.rOut, 0.5); }
   else { span(n.rA, n.rOut, 0.5); }
 
-  // Columns at fixed angles: the triangle spans -wedge..wedge, the rest of the circle is open.
+  // Columns at fixed angles; the first `pc` columns span the post's footprint.
   const step = Math.max(res, 0.3);
-  const wc = Math.max(4, Math.round((2 * n.wedge * n.rIn) / step));
-  const gc = Math.max(24, Math.round(((2 * Math.PI - 2 * n.wedge) * n.rOut) / step));
-  const K = wc + gc;
-  const angle = (k) => (k < wc ? -n.wedge + (2 * n.wedge * k) / wc : n.wedge + ((2 * Math.PI - 2 * n.wedge) * (k - wc)) / gc);
-  const inWedge = (k) => k < wc;
-
-  // Cell (i, k) spans radii[i]..radii[i+1] and columns k..k+1. The hub (i < 0) is the post: solid.
-  const present = (i, k) => {
-    if (i < 0) return true;
-    if (i >= radii.length - 1) return false;
-    const rMid = (radii[i] + radii[i + 1]) / 2;
-    return rMid > n.rIn || inWedge(((k % K) + K) % K);
-  };
+  const beta = Math.asin(Math.min(n.postR / n.rp, 0.9));
+  const pc = Math.max(4, Math.round((2 * beta * n.rp) / step));
+  const gc = Math.max(24, Math.round(((2 * Math.PI - 2 * beta) * n.rOut) / step));
+  const K = pc + gc;
+  const angle = (k) => (k < pc ? -beta + (2 * beta * k) / pc : beta + ((2 * Math.PI - 2 * beta) * (k - pc)) / gc);
+  const postCell = (i, k) => i >= i0 && i < i1 && k < pc;
 
   const T = [], B = [];
   radii.forEach((r, i) => {
@@ -327,47 +326,54 @@ function buildHookRing(mb, n, res) {
     }
   });
   const wall = (Ta, Tb, Ba, Bb) => { mb.tri(Tb, Ta, Ba); mb.tri(Tb, Ba, Bb); };
-  for (let i = 0; i < radii.length - 1; i++) {
+  const last = radii.length - 1;
+  for (let i = 0; i < last; i++) {
     for (let k = 0; k < K; k++) {
-      if (!present(i, k)) continue;
       const k1 = (k + 1) % K;
       mb.tri(T[i][k], T[i][k1], T[i + 1][k]);
       mb.tri(T[i + 1][k], T[i][k1], T[i + 1][k1]);
-      mb.tri(B[i][k], B[i + 1][k], B[i][k1]);
-      mb.tri(B[i + 1][k], B[i + 1][k1], B[i][k1]);
-      if (!present(i - 1, k)) wall(T[i][k], T[i][k1], B[i][k], B[i][k1]);
-      if (!present(i, k + 1)) wall(T[i][k1], T[i + 1][k1], B[i][k1], B[i + 1][k1]);
-      if (!present(i + 1, k)) wall(T[i + 1][k1], T[i + 1][k], B[i + 1][k1], B[i + 1][k]);
-      if (!present(i, k - 1)) wall(T[i + 1][k], T[i][k], B[i + 1][k], B[i][k]);
+      if (!postCell(i, k)) { // the post's footprint has no bottom face: the post continues below
+        mb.tri(B[i][k], B[i + 1][k], B[i][k1]);
+        mb.tri(B[i + 1][k], B[i + 1][k1], B[i][k1]);
+      }
     }
   }
-
-  // Hub: flat top over the post, the post's side where it faces the open gap, then the post
-  // and its flared tip below the ring (a lathe on the same columns), closed with a flat end.
-  const cTop = mb.v(0, yTop, 0);
   for (let k = 0; k < K; k++) {
     const k1 = (k + 1) % K;
-    mb.tri(T[0][k], cTop, T[0][k1]);
-    if (!present(0, k)) wall(T[0][k1], T[0][k], B[0][k1], B[0][k]);
+    wall(T[0][k], T[0][k1], B[0][k], B[0][k1]);                     // hole wall
+    wall(T[last][k1], T[last][k], B[last][k1], B[last][k]);         // outer edge
   }
+
+  // The post: its footprint's outline on the ring's underside, lofted down to a round post, then a 45° flare and a flat end.
+  const loop = [];
+  for (let k = 0; k < pc; k++) loop.push([i0, k]);
+  for (let i = i0; i < i1; i++) loop.push([i, pc]);
+  for (let k = pc; k > 0; k--) loop.push([i1, k]);
+  for (let i = i1; i > i0; i--) loop.push([i, 0]);
+  loop.reverse();
+  const cx = n.rp; // post centre (x, z) = (rp, 0)
+  const pts = loop.map(([i, k]) => [radii[i] * Math.cos(angle(k)), radii[i] * Math.sin(angle(k))]);
+  const dirs = pts.map(([x, z]) => Math.atan2(z, x - cx));
+  const yRound = yBot - 1;
   const yFlare = yBot - n.postLen;
-  const profile = [
+  const rows = [
+    [n.postR, yRound],
     [n.postR, yFlare],
     [n.coneR, yFlare - (n.coneR - n.postR)],
     [n.coneR, n.yPostTip],
   ];
-  let upper = B[0];
-  for (const [r, y] of profile) {
-    const row = [];
-    for (let k = 0; k < K; k++) row.push(mb.v(r * Math.cos(angle(k)), y, r * Math.sin(angle(k))));
-    for (let k = 0; k < K; k++) {
-      const k1 = (k + 1) % K;
-      wall(upper[k1], upper[k], row[k1], row[k]);
+  let upper = loop.map(([i, k]) => B[i][k]);
+  const P = upper.length;
+  for (const [r, y] of rows) {
+    const row = dirs.map((d) => mb.v(cx + r * Math.cos(d), y, r * Math.sin(d)));
+    for (let j = 0; j < P; j++) {
+      const j1 = (j + 1) % P;
+      wall(upper[j1], upper[j], row[j1], row[j]);
     }
     upper = row;
   }
-  const cTip = mb.v(0, n.yPostTip, 0);
-  for (let k = 0; k < K; k++) mb.tri(upper[k], upper[(k + 1) % K], cTip);
+  const tip = mb.v(cx, n.yPostTip, 0);
+  for (let j = 0; j < P; j++) mb.tri(upper[j], upper[(j + 1) % P], tip);
 }
 
 /**
