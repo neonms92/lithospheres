@@ -331,7 +331,7 @@ export class Designer extends EventTarget {
       [0, yOf(g.theta0), g.model === 'stringlight' ? 'String Light cap' : 'Top opening'],
       [yOf(g.theta1), SRC_H, 'Tealight opening'],
     ];
-    ctx.font = `${Math.round(13 / k)}px system-ui, sans-serif`;
+    ctx.font = `${Math.round(13 * dpr / k)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const [y0, y1, label] of unused) {
@@ -340,7 +340,11 @@ export class Designer extends EventTarget {
       ctx.fillRect(0, y0, SRC_W, y1 - y0);
       if ((y1 - y0) * k > 14) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-        for (const x of [SRC_W * 0.25, SRC_W * 0.75]) ctx.fillText(`${label} (not printed)`, x, (y0 + y1) / 2);
+        const text = `${label} (not printed)`;
+        // 13 css px, shrunk to fit between the border tabs on a narrow (phone) canvas.
+        const fit = (SRC_W * 0.5 - 2 * BAND_TAB * dpr / k) / ctx.measureText(text).width;
+        if (fit < 1) ctx.font = `${Math.max(1, Math.floor(13 * dpr / k * fit))}px system-ui, sans-serif`;
+        for (const x of [SRC_W * 0.25, SRC_W * 0.75]) ctx.fillText(text, x, (y0 + y1) / 2);
       }
     }
 
@@ -357,9 +361,11 @@ export class Designer extends EventTarget {
 
     // Background border lines (only meaningful with a background image).
     if (this.bg.image) {
-      const tab = BAND_TAB / k / dpr;
-      ctx.font = `${11 / k / dpr}px system-ui, sans-serif`;
+      const u = dpr / k; // source px per css px
+      const tab = BAND_TAB * u;
+      ctx.font = `600 ${12 * u}px system-ui, sans-serif`;
       ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
       for (const key of BAND_KEYS) {
         const y = Math.min(Math.max(this.bands[key] * SRC_H, 1 / k), SRC_H - 1 / k);
         const cut = key.startsWith('cut');
@@ -368,15 +374,14 @@ export class Designer extends EventTarget {
         ctx.setLineDash(cut ? [] : [6 / k, 4 / k]);
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(SRC_W, y); ctx.stroke();
         ctx.setLineDash([]);
-        const th = 16 / k / dpr;
-        const ty = Math.min(Math.max(y - th / 2, 0), SRC_H - th);
-        for (const tx of [0, SRC_W - tab]) {
-          ctx.fillStyle = cut ? '#ffb65c' : '#7ee08a';
-          ctx.fillRect(tx, ty, tab, th);
-          ctx.fillStyle = '#111';
-          ctx.fillText(cut ? 'cut' : 'fade', tx + 6 / k / dpr, ty + th / 2);
-        }
+        // One square tab per line, sitting on top of it: cut lines on the left, fade lines on the right.
+        const { x: tx, y: ty } = this._bandTab(key, tab);
+        ctx.fillStyle = cut ? '#ffb65c' : '#7ee08a';
+        ctx.fillRect(tx, ty, tab, tab);
+        ctx.fillStyle = '#111';
+        ctx.fillText(cut ? 'cut' : 'fade', tx + tab / 2, ty + tab / 2);
       }
+      ctx.textAlign = 'start';
     }
 
     // Selection outlines; handles only when a single item is selected.
@@ -408,13 +413,13 @@ export class Designer extends EventTarget {
         ctx.closePath();
         ctx.stroke();
       }
-      const hs = HANDLE / k / dpr;
+      const hs = HANDLE * dpr / k;
       ctx.fillStyle = '#ffffff';
       // Scale handle (bottom-right) and rotate handle (above top centre).
       const [sx, sy] = corners[2];
       ctx.fillRect(sx - hs / 2, sy - hs / 2, hs, hs);
       ctx.strokeRect(sx - hs / 2, sy - hs / 2, hs, hs);
-      const [rx, ry] = this.toSource(it, 0, -hh - 30 / k / dpr);
+      const [rx, ry] = this.toSource(it, 0, -hh - 30 * dpr / k);
       const [tx, ty] = this.toSource(it, 0, -hh);
       ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(rx, ry); ctx.stroke();
       ctx.beginPath(); ctx.arc(rx, ry, hs / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -439,13 +444,26 @@ export class Designer extends EventTarget {
     return null;
   }
 
-  /** Which background border line is under the pointer, if any. onTabOnly: only the end tabs count. */
+  /** Top-left corner of a border line's square tab (source px): cut tabs at the left edge, fade tabs at the right. */
+  _bandTab(key, tab) {
+    const y = Math.min(Math.max(this.bands[key] * SRC_H, 0), SRC_H);
+    return { x: key.startsWith('cut') ? 0 : SRC_W - tab, y: Math.min(Math.max(y - tab, 0), SRC_H - tab) };
+  }
+
+  /** Which background border line is under the pointer, if any. onTabOnly: only the square tabs count. */
   _bandAt(px, py, onTabOnly) {
     if (!this.bg.image) return null;
     const k = this.display.getBoundingClientRect().width / SRC_W;
     const tol = 8 / k;
     const tab = BAND_TAB / k;
-    if (onTabOnly && px > tab && px < SRC_W - tab) return null;
+    if (onTabOnly) {
+      // Inner (fade) lines first, so overlapping lines can always be pulled apart.
+      for (const key of ['fadeTop', 'fadeBottom', 'cutTop', 'cutBottom']) {
+        const t = this._bandTab(key, tab);
+        if (px >= t.x && px <= t.x + tab && py >= t.y && py <= t.y + tab + tol / 2) return key;
+      }
+      return null;
+    }
     let best = null, bestD = Infinity;
     for (const key of BAND_KEYS) {
       const y = Math.min(Math.max(this.bands[key] * SRC_H, 0), SRC_H);

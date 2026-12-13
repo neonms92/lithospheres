@@ -110,6 +110,7 @@ export class CircleCutter {
     this.okBtn.textContent = crop ? 'Update cut-out' : 'Add cut-out to design';
     this.root.hidden = false;
     this._layout();
+    this._fitZoom();
     this._draw();
     return new Promise((res) => (this._resolve = res));
   }
@@ -121,43 +122,64 @@ export class CircleCutter {
     if (r) r(result);
   }
 
+  // The cut shape (the reticle) stays still in the middle of the view; zooming and panning move the
+  // image underneath it. `z` is screen (CSS) px per image px. The crop is kept in image px.
   _layout() {
     const box = this.canvas.parentElement.getBoundingClientRect();
-    const iw = this.img.naturalWidth, ih = this.img.naturalHeight;
-    const maxW = Math.max(200, box.width - 8), maxH = Math.max(200, window.innerHeight * 0.6);
-    this.scale = Math.min(maxW / iw, maxH / ih);
+    const vw = Math.max(200, box.width - 8);
+    const vh = Math.max(200, Math.min(window.innerHeight * 0.6, vw));
     const dpr = window.devicePixelRatio || 1;
-    this.canvas.style.width = `${iw * this.scale}px`;
-    this.canvas.style.height = `${ih * this.scale}px`;
-    this.canvas.width = Math.round(iw * this.scale * dpr);
-    this.canvas.height = Math.round(ih * this.scale * dpr);
+    this.vw = vw; this.vh = vh;
+    this.canvas.style.width = `${vw}px`;
+    this.canvas.style.height = `${vh}px`;
+    this.canvas.width = Math.round(vw * dpr);
+    this.canvas.height = Math.round(vh * dpr);
+  }
+
+  /** Pick a zoom so the reticle fills most of the view. */
+  _fitZoom() {
+    const c = this.crop;
+    this.z = c.shape === 'rect' ? 0.8 * Math.min(this.vw / c.w, this.vh / c.h) : (0.4 * Math.min(this.vw, this.vh)) / c.r;
+  }
+
+  /** Image px → view (CSS px). */
+  _toView(x, y) {
+    return [this.vw / 2 + (x - this.crop.cx) * this.z, this.vh / 2 + (y - this.crop.cy) * this.z];
   }
 
   _shapePath(ctx, k, inset = 0) {
-    const { cx, cy, r, w, h, shape } = this.crop;
+    const { r, w, h, shape } = this.crop;
+    const z = this.z * k, cx = (this.vw / 2) * k, cy = (this.vh / 2) * k;
     if (shape === 'rect') {
       const b = Math.min(w, h) / 2 * inset;
-      ctx.rect((cx - w / 2 + b) * k, (cy - h / 2 + b) * k, (w - 2 * b) * k, (h - 2 * b) * k);
+      ctx.rect(cx - (w / 2 - b) * z, cy - (h / 2 - b) * z, (w - 2 * b) * z, (h - 2 * b) * z);
     } else {
-      ctx.moveTo((cx + r * (1 - inset)) * k, cy * k);
-      ctx.arc(cx * k, cy * k, r * (1 - inset) * k, 0, Math.PI * 2);
+      ctx.moveTo(cx + r * (1 - inset) * z, cy);
+      ctx.arc(cx, cy, r * (1 - inset) * z, 0, Math.PI * 2);
     }
   }
 
   _draw() {
     const ctx = this.canvas.getContext('2d');
-    const k = this.canvas.width / this.img.naturalWidth;
+    const k = this.canvas.width / this.vw; // device px per CSS px
+    const iw = this.img.naturalWidth, ih = this.img.naturalHeight;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.fillStyle = '#1b1d24';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    const [x0, y0] = this._toView(0, 0);
+    const ix = x0 * k, iy = y0 * k, iW = iw * this.z * k, iH = ih * this.z * k;
     // Checkerboard under the image so transparent areas are visible.
-    const sq = 12 * (window.devicePixelRatio || 1);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(ix, iy, iW, iH); ctx.clip();
+    const sq = 12 * k;
     for (let y = 0; y < this.canvas.height; y += sq) {
       for (let x = 0; x < this.canvas.width; x += sq) {
         ctx.fillStyle = ((x + y) / sq) % 2 ? '#666' : '#444';
         ctx.fillRect(x, y, sq, sq);
       }
     }
-    ctx.drawImage(this.img, 0, 0, this.canvas.width, this.canvas.height);
+    ctx.restore();
+    ctx.drawImage(this.img, ix, iy, iW, iH);
     ctx.save();
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
     ctx.beginPath();
@@ -165,7 +187,7 @@ export class CircleCutter {
     this._shapePath(ctx, k);
     ctx.fill('evenodd');
     ctx.strokeStyle = '#00aaff';
-    ctx.lineWidth = 2 * (window.devicePixelRatio || 1);
+    ctx.lineWidth = 2 * k;
     ctx.beginPath();
     this._shapePath(ctx, k);
     ctx.stroke();
@@ -185,34 +207,31 @@ export class CircleCutter {
     pctx.drawImage(out, (pv.width - out.width * f) / 2, (pv.height - out.height * f) / 2, out.width * f, out.height * f);
   }
 
-  _imgPoint(e) {
+  /** Pointer position in view (CSS px). */
+  _viewPoint(e) {
     const rect = this.canvas.getBoundingClientRect();
-    return [(e.clientX - rect.left) / this.scale, (e.clientY - rect.top) / this.scale];
+    return [e.clientX - rect.left, e.clientY - rect.top];
   }
 
-  /** Scale the cut about its centre. */
-  _resizeBy(f) {
+  /** Zoom the image by f around the reticle (f > 1 zooms in, so the cut covers less of the image). */
+  _zoomBy(f) {
     const c = this.crop;
-    c.r = Math.max(8, c.r * f);
-    c.w = Math.max(8, c.w * f);
-    c.h = Math.max(8, c.h * f);
+    const minSide = c.shape === 'rect' ? Math.min(c.w, c.h) : c.r * 2;
+    f = Math.min(f, minSide / 16); // keep the cut at least 16 image px
+    this.z *= f;
+    c.r /= f; c.w /= f; c.h /= f;
   }
 
-  /** What dragging at (x, y) would do: {mode: 'resize', rx, ry} | {mode: 'move'} | null. */
+  /** Dragging at view point (x, y): a rectangle's edge changes its proportions; anywhere else pans. */
   _hit(x, y, touch) {
-    const { cx, cy, r, w, h, shape } = this.crop;
-    const tol = (touch ? 24 : 12) / this.scale;
-    if (shape === 'rect') {
-      const dx = Math.abs(x - cx), dy = Math.abs(y - cy);
-      const rx = Math.abs(dx - w / 2) < tol && dy <= h / 2 + tol;
-      const ry = Math.abs(dy - h / 2) < tol && dx <= w / 2 + tol;
-      if (rx || ry) return { mode: 'resize', rx, ry };
-      if (dx < w / 2 && dy < h / 2) return { mode: 'move' };
-      return null;
-    }
-    const d = Math.hypot(x - cx, y - cy);
-    if (Math.abs(d - r) < tol) return { mode: 'resize', rx: true, ry: true };
-    return d < r ? { mode: 'move' } : null;
+    const c = this.crop;
+    if (c.shape !== 'rect') return { mode: 'pan' };
+    const tol = touch ? 24 : 12;
+    const dx = Math.abs(x - this.vw / 2), dy = Math.abs(y - this.vh / 2);
+    const hw = (c.w / 2) * this.z, hh = (c.h / 2) * this.z;
+    const rx = Math.abs(dx - hw) < tol && dy <= hh + tol;
+    const ry = Math.abs(dy - hh) < tol && dx <= hw + tol;
+    return rx || ry ? { mode: 'resize', rx, ry } : { mode: 'pan' };
   }
 
   _bind() {
@@ -220,24 +239,22 @@ export class CircleCutter {
     const pts = new Map(); // active pointers, for two-finger pinch
     const pinchState = () => {
       const [a, b] = [...pts.values()];
-      const [ax, ay] = this._imgPoint(a), [bx, by] = this._imgPoint(b);
+      const [ax, ay] = this._viewPoint(a), [bx, by] = this._viewPoint(b);
       return { dist: Math.max(Math.hypot(bx - ax, by - ay), 1), mx: (ax + bx) / 2, my: (ay + by) / 2 };
     };
     this.canvas.addEventListener('pointerdown', (e) => {
       pts.set(e.pointerId, e);
       this.canvas.setPointerCapture(e.pointerId);
       if (pts.size === 2) {
-        // Pinch: spread or squeeze to resize the cut, move both fingers to move it.
-        const c = this.crop;
-        drag = { mode: 'pinch', g: pinchState(), r: c.r, w: c.w, h: c.h, cx: c.cx, cy: c.cy };
+        // Pinch: spread or squeeze to zoom the image, move both fingers to pan it.
+        drag = { mode: 'pinch', g: pinchState(), cx: this.crop.cx, cy: this.crop.cy };
         return;
       }
       if (pts.size > 2 || drag?.mode === 'pinch') return;
-      const [x, y] = this._imgPoint(e);
+      const [x, y] = this._viewPoint(e);
       const hit = this._hit(x, y, e.pointerType !== 'mouse');
-      if (hit?.mode === 'resize') drag = hit;
-      else if (hit) drag = { mode: 'move', dx: x - this.crop.cx, dy: y - this.crop.cy };
-      else { this.crop.cx = x; this.crop.cy = y; drag = { mode: 'move', dx: 0, dy: 0 }; this._draw(); }
+      drag = hit.mode === 'resize' ? hit : { mode: 'pan', x0: x, y0: y, cx: this.crop.cx, cy: this.crop.cy };
+      if (drag.mode === 'pan') this.canvas.style.cursor = 'grabbing';
     });
     this.canvas.addEventListener('pointermove', (e) => {
       if (pts.has(e.pointerId)) pts.set(e.pointerId, e);
@@ -245,37 +262,41 @@ export class CircleCutter {
       if (drag?.mode === 'pinch') {
         if (pts.size < 2) return;
         const g = pinchState();
-        const f = g.dist / drag.g.dist;
-        c.r = Math.max(8, drag.r * f); c.w = Math.max(8, drag.w * f); c.h = Math.max(8, drag.h * f);
-        c.cx = drag.cx + g.mx - drag.g.mx;
-        c.cy = drag.cy + g.my - drag.g.my;
+        this._zoomBy(g.dist / drag.g.dist);
+        drag.g.dist = g.dist;
+        c.cx = drag.cx - (g.mx - drag.g.mx) / this.z;
+        c.cy = drag.cy - (g.my - drag.g.my) / this.z;
+        drag.cx = c.cx; drag.cy = c.cy; drag.g.mx = g.mx; drag.g.my = g.my;
         this._draw();
         return;
       }
-      const [x, y] = this._imgPoint(e);
+      const [x, y] = this._viewPoint(e);
       if (!drag) {
         const h = this._hit(x, y, false);
-        this.canvas.style.cursor = !h ? 'crosshair' : h.mode === 'move' ? 'move'
-          : h.rx && h.ry ? 'nwse-resize' : h.rx ? 'ew-resize' : 'ns-resize';
+        this.canvas.style.cursor = h.mode === 'pan' ? 'grab' : h.rx && h.ry ? 'nwse-resize' : h.rx ? 'ew-resize' : 'ns-resize';
         return;
       }
-      if (drag.mode === 'move') { c.cx = x - drag.dx; c.cy = y - drag.dy; }
-      else if (c.shape === 'rect') {
-        if (drag.rx) c.w = Math.max(8, 2 * Math.abs(x - c.cx));
-        if (drag.ry) c.h = Math.max(8, 2 * Math.abs(y - c.cy));
-      } else c.r = Math.max(8, Math.hypot(x - c.cx, y - c.cy));
+      if (drag.mode === 'pan') {
+        c.cx = drag.cx - (x - drag.x0) / this.z;
+        c.cy = drag.cy - (y - drag.y0) / this.z;
+      } else {
+        // Rectangle edges: change the proportions, keeping the reticle centred (and inside the view).
+        if (drag.rx) c.w = Math.max(16, (2 * Math.min(Math.abs(x - this.vw / 2), this.vw / 2 - 4)) / this.z);
+        if (drag.ry) c.h = Math.max(16, (2 * Math.min(Math.abs(y - this.vh / 2), this.vh / 2 - 4)) / this.z);
+      }
       this._draw();
     });
     const end = (e) => {
       pts.delete(e.pointerId);
       if (drag?.mode !== 'pinch' || pts.size === 0) drag = null;
+      this.canvas.style.cursor = 'grab';
     };
     this.canvas.addEventListener('pointerup', end);
     this.canvas.addEventListener('pointercancel', end);
     this.canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      // Scrolling up shrinks the cut, scrolling down grows it.
-      this._resizeBy(Math.exp(e.deltaY * 0.001));
+      // Scrolling up zooms in (the cut takes in less of the image), scrolling down zooms out.
+      this._zoomBy(Math.exp(-e.deltaY * 0.001));
       this._draw();
     }, { passive: false });
 
@@ -296,6 +317,6 @@ export class CircleCutter {
     });
     this.cancelBtn.addEventListener('click', () => this._close(null));
     this.root.addEventListener('keydown', (e) => { if (e.key === 'Escape') this._close(null); });
-    window.addEventListener('resize', () => { if (!this.root.hidden) { this._layout(); this._draw(); } });
+    window.addEventListener('resize', () => { if (!this.root.hidden) { this._layout(); this._fitZoom(); this._draw(); } });
   }
 }

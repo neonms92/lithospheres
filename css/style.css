@@ -27,10 +27,11 @@ h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
   padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
 }
 .topbar h1 { font-size: 18px; }
+.undo-redo { display: inline-flex; gap: 4px; margin-right: 6px; }
+.undo-redo button:disabled { opacity: .35; cursor: default; }
 .topbar h1 span { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 6px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.project-name { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: auto; margin-left: 12px; }
-.project-name input { width: 200px; }
+.topbar .actions .project-name { width: 180px; }
 
 button, .file-btn span {
   font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
@@ -165,8 +166,7 @@ legend { color: var(--muted); font-size: 12px; }
   html, body { font-size: 15px; }
   .topbar { padding: 8px 10px; gap: 8px; }
   .topbar h1 span { display: none; }
-  .project-name { margin: 0; flex: 1 1 160px; }
-  .project-name input { width: 100%; }
+  .topbar .actions .project-name { flex: 1 1 140px; width: auto; }
   .actions { width: 100%; gap: 6px; }
   .actions button { flex: 1 1 auto; padding: 8px 8px; font-size: 13px; }
   /* Design and preview first, tools after. */
@@ -192,3 +192,11 @@ legend { color: var(--muted); font-size: 12px; }
   .setting { grid-template-columns: 1fr 64px auto auto auto; }
   .setting input[type="range"] { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* Preview lighting controls, beside "Light on" in the preview header */
+.lighting-controls { display: inline-flex; align-items: center; gap: 10px; }
+.lighting-controls[hidden] { display: none; }
+.lighting-controls label { flex-direction: row; align-items: center; gap: 4px; color: var(--muted); }
+.lighting-controls input[type=range] { width: 80px; }
+.lighting-controls input[type=color] { width: 32px; height: 26px; padding: 0 2px; }
+#btnPasteClipboard { width: 100%; margin-top: 8px; }
