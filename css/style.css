@@ -27,6 +27,8 @@ h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
   padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
 }
 .topbar h1 { font-size: 18px; }
+.undo-redo { display: inline-flex; gap: 4px; margin-right: 6px; }
+.undo-redo button:disabled { opacity: .35; cursor: default; }
 .topbar h1 span { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 6px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .project-name { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: auto; margin-left: 12px; }

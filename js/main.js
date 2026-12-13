@@ -978,11 +978,16 @@ $('btnSaveProject').addEventListener('click', () => {
 });
 $('btnOpenProject').addEventListener('click', () => $('projectFile').click());
 $('btnNewProject').addEventListener('click', () => {
-  if (unsaved && !confirm('Start a new project? Your current design has changes that aren\'t saved to a file.')) return;
-  clearTimeout(saveTimer);
+  if (unsaved && !confirm('Start a new project? Your current design has changes that aren\'t saved to a file. (You can still undo this.)')) return;
+  // Reset in place (rather than reloading) so New can be undone.
+  history.flush();
+  restoreSnapshot(freshSnapshot);
+  designer.setMultiMode(false);
+  designer.select(null);
+  preview.resetCamera();
   unsaved = false;
-  try { localStorage.removeItem(AUTOSAVE_KEY); } catch { /* ignore */ }
-  location.reload();
+  writeAutosave();
+  history.capture();
 });
 $('projectFile').addEventListener('change', async (e) => {
   const f = e.target.files[0];
@@ -991,6 +996,7 @@ $('projectFile').addEventListener('change', async (e) => {
   busy('Opening project…');
   try {
     if (unsaved && !confirm('Opening a project replaces your current design, which has unsaved changes. Continue?')) return;
+    history.flush();
     restoring = true;
     await deserialise(JSON.parse(await f.text()));
     // Older files have no name: take it from the file name.
@@ -999,6 +1005,7 @@ $('projectFile').addEventListener('change', async (e) => {
     restoring = false;
     unsaved = false;
     writeAutosave();
+    history.capture(); // opening is one undoable step
   }
   catch (err) { alertMsg(`Couldn't open project: ${err.message}`); }
   finally { restoring = false; busy(null); }
@@ -1014,6 +1021,7 @@ function markDirty() {
   if (restoring) return;
   unsaved = true;
   scheduleAutosave();
+  history.schedule();
 }
 
 function writeAutosave() {
@@ -1033,16 +1041,119 @@ window.addEventListener('beforeunload', (e) => {
   e.returnValue = ''; // browsers show their own "Leave site?" wording
 });
 
+// ---------------------------------------------------------------- undo / redo
+// Undo history of the whole project (design, layers, background, scenery, print settings, name,
+// library), kept in memory only: it isn't autosaved, written to project files or kept over a reload.
+// Snapshots share the heavy objects (images, cut-out canvases), which are never changed in place.
+function snapshot() {
+  return {
+    name: $('projectName').value,
+    params: readParams(),
+    roundOnSphere: designer.roundOnSphere,
+    bg: { ...designer.bg },
+    bands: { ...designer.bands },
+    layers: JSON.parse(JSON.stringify(designer.layers)),
+    library: library.slice(),
+    items: designer.items.map((it) => ({ ...it, crop: it.crop && { ...it.crop }, links: it.links && { ...it.links } })),
+    autoArrange,
+    arrangedAt: new Map(arrangedAt),
+  };
+}
+
+const objIds = new WeakMap();
+let nextObjId = 1;
+const objId = (o) => { if (!objIds.has(o)) objIds.set(o, nextObjId++); return objIds.get(o); };
+/** A cheap fingerprint, to skip snapshots that change nothing (heavy objects by identity). */
+function snapshotKey(s) {
+  return JSON.stringify({ ...s, library: s.library.map(objId), arrangedAt: null, autoArrange: null }, (k, v) =>
+    (v instanceof HTMLCanvasElement || v instanceof HTMLImageElement ? `#${objId(v)}` : k === 'src' ? undefined : v));
+}
+
+function restoreSnapshot(s) {
+  restoring = true;
+  try {
+    library = s.library.slice();
+    $('projectName').value = s.name;
+    syncTitle();
+    writeParams(s.params);
+    designer.roundOnSphere = s.roundOnSphere;
+    $('roundOnSphere').checked = s.roundOnSphere;
+    designer.bg = { ...s.bg };
+    designer.bands = { ...s.bands };
+    designer.layers = JSON.parse(JSON.stringify(s.layers));
+    renderSceneryControls();
+    $('bgZoom').value = designer.bg.zoom;
+    $('bgWrap').checked = designer.bg.wrap;
+    $('bgFit').value = designer.bg.fit;
+    setBgColor(designer.bg.color);
+    designer.items = s.items.map((it) => ({ ...it, crop: it.crop && { ...it.crop }, links: it.links && { ...it.links } }));
+    autoArrange = s.autoArrange;
+    arrangedAt = new Map(s.arrangedAt);
+    renderLibrary();
+    applyParams();
+    designer.setSelection([...designer.selectedIds], designer.selectedId); // drop layers that are gone
+    designer.changed();
+    renderSelection();
+  } finally {
+    restoring = false;
+  }
+  unsaved = true;
+  scheduleAutosave();
+}
+
+const history = {
+  stack: [], index: -1, timer: null, LIMIT: 100,
+  /** Start a fresh history at the current state. */
+  reset() { this.stack = [snapshot()]; this.stack[0].key = snapshotKey(this.stack[0]); this.index = 0; this.sync(); },
+  /** Record the current state as a new step (if it differs from the current one). */
+  capture() {
+    clearTimeout(this.timer); this.timer = null;
+    if (restoring || this.index < 0) return;
+    const s = snapshot();
+    s.key = snapshotKey(s);
+    if (s.key === this.stack[this.index].key) return;
+    this.stack = this.stack.slice(0, this.index + 1);
+    this.stack.push(s);
+    if (this.stack.length > this.LIMIT) this.stack.shift();
+    this.index = this.stack.length - 1;
+    this.sync();
+  },
+  /** Changes come in bursts (drags, sliders, typing): record a step once they pause. */
+  schedule() { clearTimeout(this.timer); this.timer = setTimeout(() => this.capture(), 500); },
+  flush() { if (this.timer) this.capture(); },
+  undo() { this.flush(); if (this.index > 0) { restoreSnapshot(this.stack[--this.index]); this.sync(); } },
+  redo() { this.flush(); if (this.index < this.stack.length - 1) { restoreSnapshot(this.stack[++this.index]); this.sync(); } },
+  sync() {
+    $('btnUndo').disabled = this.index <= 0;
+    $('btnRedo').disabled = this.index >= this.stack.length - 1;
+  },
+};
+$('btnUndo').addEventListener('click', () => history.undo());
+$('btnRedo').addEventListener('click', () => history.redo());
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  const isUndo = k === 'z' && !e.shiftKey, isRedo = k === 'y' || (k === 'z' && e.shiftKey);
+  if (!isUndo && !isRedo) return;
+  if (!$('cutter').hidden) return;
+  // Text boxes keep their own typing undo.
+  const el = document.activeElement;
+  if (el?.tagName === 'TEXTAREA' || (el?.tagName === 'INPUT' && ['text', 'number', 'search'].includes(el.type))) return;
+  e.preventDefault();
+  if (isUndo) history.undo(); else history.redo();
+});
+
 // ---------------------------------------------------------------- start
+let freshSnapshot = null;
 (async () => {
+  writeParams({}); // defaults, overriding anything the browser restored into the form
+  freshSnapshot = snapshot(); // what New project resets to
   try {
     const saved = localStorage.getItem(AUTOSAVE_KEY);
     if (saved) {
       const data = JSON.parse(saved);
       await deserialise(data);
       unsaved = !!data.unsaved;
-    } else {
-      writeParams({}); // defaults, overriding anything the browser restored into the form
     }
   } catch (err) {
     console.warn('Autosave restore failed', err);
@@ -1053,6 +1164,7 @@ window.addEventListener('beforeunload', (e) => {
   designer.changed();
   renderLayers();
   restoring = false;
+  history.reset(); // undo starts from the loaded state; the history is never saved
 })();
 
 // Handy for debugging from the browser console.
