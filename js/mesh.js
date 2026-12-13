@@ -314,16 +314,29 @@ export function cupHookLayout(rIn, H, g) {
   const back = r + g;                   // …and depth behind the axis
   const bw = 2.5;                       // hook band width
   const cg = g + 0.3;                   // hook clearance (a little extra for the swing)
-  const kappa = (bw + cg) / Math.PI;    // spiral: radius lost per radian, so the two hooks interleave
+  const step = bw + cg;                 // the curl steps in by this much, so the two hooks interleave
   const dEnd = Math.hypot(Lm / 2 + ct, ra - r);  // nearest point of a ring-side knuckle to the centre
-  const rho1 = Math.min(rIn, dEnd) - bw / 2 - cg; // spiral starts at this radius…
-  const theta = 3.6;                    // …and runs this far (≈206°)
-  const rhoTip = rho1 - kappa * theta;
-  const rhoTop = rho1 - kappa * Math.PI; // the band over the wire, opposite the hinge
+  const rho1 = Math.min(rIn, dEnd) - bw / 2 - cg; // the curl starts round at this radius, out by the ring…
+  const s1 = 0.4 * Math.PI;            // …stays round for most of a quarter turn…
+  const sIn = 0.6, dIn = 0.45;          // (just off the hinge it starts dIn further in; see rhoAt)
+  // …eases in to this radius by the half turn, opposite the hinge, clearing the other hook's arm
+  // (with a little extra for the arm's swing)…
+  const rhoTop = rho1 - dIn - step - 0.2;
+  const theta = 250 * Math.PI / 180;    // …and runs round at it to the tip
+  const rhoTip = rhoTop;
+  // Centreline radius at s radians along the curl.
+  // Just off the hinge it starts a little further in, so it clears the notch's corners as it swings.
+  const rhoAt = (s) => {
+    if (s < sIn) { const t = s / sIn; return rho1 - dIn * (1 - t * t * (3 - 2 * t)); }
+    if (s <= s1) return rho1;
+    if (s >= Math.PI) return rhoTop;
+    const t = (s - s1) / (Math.PI - s1);
+    return rho1 - (rho1 - rhoTop) * t * t * (3 - 2 * t);
+  };
   // The ring's flat must reach past the notch and the ring-side knuckles.
   const rNeed = Math.max(Math.hypot(W, ra + back), Math.hypot(Lm / 2 + ct + e, ra + r)) + 1.2;
-  const fits = rhoTip - bw / 2 >= 1.2 && rhoTop - bw / 2 >= 2;
-  return { r, coneH, ct, Lm, e, ra, W, back, bw, cg, kappa, rho1, theta, rhoTip, rhoTop, rNeed, fits, g, H };
+  const fits = rhoTop - bw / 2 >= 1.5;   // room for the wire inside the curl
+  return { r, coneH, ct, Lm, e, ra, W, back, bw, cg, rho1, theta, rhoTip, rhoTop, rhoAt, rNeed, fits, g, H };
 }
 
 /** Closed solids in the print frame (x, y on the bed, z up), mapped into the model by `P`. */
@@ -548,17 +561,31 @@ function buildHookRing(mb, n, res) {
     // Arm from the knuckle into the hole. It sinks into the knuckle only where the knuckle is
     // solid, keeping g clear of the cone pins at the pockets' mouths; the side away from the curl is
     // cut on a diagonal from the knuckle to the band, to keep the hook's mouth wide.
-    const inner0 = half - h.coneH, yArm = -h.rho1 + h.bw / 2;
+    const inner0 = half - h.coneH, yArm = -h.rhoAt(0) + h.bw / 2;
     F.polyPrism([[-half, yA + h.r + h.g], [-inner0, yA + h.g], [inner0, yA + h.g], [half, yA + h.r + h.g], [half, yArm], [0, yArm]], 0, h.H);
-    // …turning into a spiral band around the hole's centre.
-    const N = Math.max(48, Math.round((h.theta * h.rho1) / step));
+    // …turning into a band that curls around the hole's centre, with a round tip.
+    const N = Math.max(64, Math.round((h.theta * h.rho1) / (step * 0.5)));
+    const at = (sA) => { const a = -Math.PI / 2 + sA, rho = h.rhoAt(sA); return [rho * Math.cos(a), rho * Math.sin(a)]; };
     const pairs = [];
+    let tEnd = null, cEnd = null;
     for (let j = 0; j <= N; j++) {
-      const sA = (h.theta * j) / N, a = -Math.PI / 2 + sA, rho = h.rho1 - h.kappa * sA;
-      const c = Math.cos(a), sn = Math.sin(a);
-      pairs.push([[(rho + h.bw / 2) * c, (rho + h.bw / 2) * sn], [(rho - h.bw / 2) * c, (rho - h.bw / 2) * sn]]);
+      const sA = (h.theta * j) / N, c = at(sA), d = 1e-4;
+      const p0 = at(Math.max(0, sA - d)), p1 = at(Math.min(h.theta, sA + d));
+      const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), t = [(p1[0] - p0[0]) / L, (p1[1] - p0[1]) / L];
+      const nO = [t[1], -t[0]];               // outward normal of a counter-clockwise curl
+      const w = h.bw / 2;
+      pairs.push([[c[0] + w * nO[0], c[1] + w * nO[1]], [c[0] - w * nO[0], c[1] - w * nO[1]]]);
+      tEnd = t; cEnd = c;
     }
     F.stripPrism(pairs, 0, h.H);
+    const w = h.bw / 2, nO = [tEnd[1], -tEnd[0]], back = 0.3, tip = [];
+    tip.push([cEnd[0] + w * nO[0] - back * tEnd[0], cEnd[1] + w * nO[1] - back * tEnd[1]]);
+    for (let q = 0; q <= 12; q++) {
+      const th = (Math.PI * q) / 12, cs = Math.cos(th), sn = Math.sin(th);
+      tip.push([cEnd[0] + w * (cs * nO[0] + sn * tEnd[0]), cEnd[1] + w * (cs * nO[1] + sn * tEnd[1])]);
+    }
+    tip.push([cEnd[0] - w * nO[0] - back * tEnd[0], cEnd[1] - w * nO[1] - back * tEnd[1]]);
+    F.polyPrism(tip, 0, h.H);
   }
 }
 
