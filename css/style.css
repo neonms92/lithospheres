@@ -90,6 +90,8 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
 .selection h3 { margin-top: 0; color: var(--accent); }
 .selection textarea { flex: 1 1 100%; }
 
+.layers-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.layers-head h3 { margin: 12px 0 6px; }
 .layers ol { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column-reverse; gap: 4px; }
 .layers li {
   display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--line);

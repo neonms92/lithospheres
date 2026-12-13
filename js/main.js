@@ -598,6 +598,62 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ---------------------------------------------------------------- layers
+// Arrange Layers: spread items evenly along the equator, left to right in layer order (bottom
+// layer first). Until the user moves an item themselves (since startup or the last press), it
+// runs automatically after each item is added.
+let autoArrange = true;
+let arrangedAt = new Map(); // id -> [x, y] where Arrange put it
+function arrangeLayers() {
+  const items = designer.items;
+  const n = items.length;
+  if (!n) return;
+  const gap = SRC_W / n;
+  const sizes = items.map((it) => designer.halfSize(it));
+  // Reach of each item sideways (allowing for rotation and the round-on-sphere stretch at the equator).
+  const reach = items.map((it, i) => {
+    const [hw, hh] = sizes[i];
+    const a = ((it.rotation || 0) * Math.PI) / 180;
+    return (Math.abs(hw * Math.cos(a)) + Math.abs(hh * Math.sin(a))) * designer.stretchAt(SRC_H / 2);
+  });
+  const height = items.map((it, i) => {
+    const [hw, hh] = sizes[i];
+    const a = ((it.rotation || 0) * Math.PI) / 180;
+    return Math.abs(hw * Math.sin(a)) + Math.abs(hh * Math.cos(a));
+  });
+  // Crowded if any neighbours (including across the seam) would overlap: then alternate raised
+  // and lowered, just far enough apart vertically to clear each other (within limits).
+  let crowded = false;
+  for (let i = 0; i < n && n > 1; i++) if (reach[i] + reach[(i + 1) % n] > gap) crowded = true;
+  let offset = 0;
+  if (crowded) {
+    let need = 0;
+    for (let i = 0; i < n; i++) need = Math.max(need, (height[i] + height[(i + 1) % n]) / 2);
+    // Stay well inside the printed band (clear of the String Light cap or the tealight opening).
+    const g = designer.guides;
+    const yTop = (g.theta0 / Math.PI) * SRC_H, yBottom = (g.theta1 / Math.PI) * SRC_H;
+    offset = Math.min(need, SRC_H * 0.22, (SRC_H / 2 - yTop) * 0.6, (yBottom - SRC_H / 2) * 0.6);
+  }
+  arrangedAt = new Map();
+  items.forEach((it, i) => {
+    it.x = (i + 0.5) * gap;
+    it.y = SRC_H / 2 + (crowded ? (i % 2 ? offset : -offset) : 0);
+    arrangedAt.set(it.id, [it.x, it.y]);
+  });
+  designer.changed();
+}
+function userMovedSomething() {
+  return designer.items.some((it) => {
+    const p = arrangedAt.get(it.id);
+    return p && (Math.abs(p[0] - it.x) > 0.5 || Math.abs(p[1] - it.y) > 0.5);
+  });
+}
+designer.addEventListener('change', () => { if (autoArrange && userMovedSomething()) autoArrange = false; });
+$('btnArrange').addEventListener('click', () => { autoArrange = true; arrangeLayers(); });
+{
+  const add = designer.addItem.bind(designer);
+  designer.addItem = (item) => { add(item); if (autoArrange) arrangeLayers(); };
+}
+
 function renderLayers() {
   const ol = $('layerList');
   ol.innerHTML = '';
@@ -714,6 +770,7 @@ function serialise() {
 }
 
 async function deserialise(data) {
+  autoArrange = !(data?.items?.length); // keep a saved layout until Arrange Layers is pressed
   if (!data || data.app !== 'lithospheres') throw new Error('Not a Lithospheres project file.');
   library = [];
   for (const l of data.library || []) {
