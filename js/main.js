@@ -504,19 +504,18 @@ function renderSettings(it) {
         apply(v);
       });
       row.append(name, slider, num, copy, paste);
-      let link = null;
-      if (!isFirst) {
-        link = iconButton('link', 'Linked: copy this setting from the first layer');
-        link.classList.add('link-btn');
-        link.addEventListener('click', () => {
-          const cur = designer.selected;
-          if (!cur) return;
-          cur.links = { ...(cur.links || {}), [s.key]: !cur.links?.[s.key] };
-          designer.changed();
-          syncSelectionInputs();
-        });
-        row.append(link);
-      }
+      // The first layer has nothing to link to: its button stays in the grid but hidden, so rows line up.
+      const link = iconButton('link', 'Linked: copy this setting from the first layer');
+      link.classList.add('link-btn');
+      if (isFirst) { link.style.visibility = 'hidden'; link.tabIndex = -1; link.setAttribute('aria-hidden', 'true'); }
+      link.addEventListener('click', () => {
+        const cur = designer.selected;
+        if (!cur || cur === designer.items[0]) return;
+        cur.links = { ...(cur.links || {}), [s.key]: !cur.links?.[s.key] };
+        designer.changed();
+        syncSelectionInputs();
+      });
+      row.append(link);
       box.append(row);
       settingRows[s.key] = { slider, num, paste, link };
     }
@@ -651,7 +650,12 @@ designer.addEventListener('change', () => { if (autoArrange && userMovedSomethin
 $('btnArrange').addEventListener('click', () => { autoArrange = true; arrangeLayers(); });
 {
   const add = designer.addItem.bind(designer);
-  designer.addItem = (item) => { add(item); if (autoArrange) arrangeLayers(); };
+  designer.addItem = (item) => {
+    // New layers start with every setting linked to the first layer (duplicates keep their own links).
+    if (!item.links) item.links = Object.fromEntries(SETTINGS.map((s) => [s.key, true]));
+    add(item);
+    if (autoArrange) arrangeLayers();
+  };
 }
 
 function renderLayers() {
@@ -675,8 +679,7 @@ function renderLayers() {
       c.getContext('2d').drawImage(it.canvas, 28 - 28 * Math.min(1, ar), 28 - 28 * Math.min(1, 1 / ar), 56 * Math.min(1, ar), 56 * Math.min(1, 1 / ar));
       const shape = it.crop?.shape === 'rect' ? 'Rectangle' : 'Circle';
       if (it.crop?.shape === 'rect') c.style.borderRadius = '4px';
-      const linked = Object.values(it.links || {}).some(Boolean) && designer.items[0] !== it ? ' · linked' : '';
-      li.append(c, document.createTextNode(`${shape}${it.crop ? ` (${it.crop.fade === 'none' ? 'hard edge' : `fade to ${it.crop.fade}`})` : ''}${linked}`));
+      li.append(c, document.createTextNode(`${shape}${it.crop ? ` (${it.crop.fade === 'none' ? 'hard edge' : `fade to ${it.crop.fade}`})` : ''}`));
     } else {
       const s = document.createElement('span');
       s.className = 'swatch';
