@@ -79,7 +79,7 @@ function applyParams() {
       ? ` (the cap starts at ${n.overhangDeg.toFixed(0)}° because the neck needs the room)` : '';
     $('modelInfo').textContent = `Neck opening Ø ${(2 * n.rTop).toFixed(1)} mm, hook ring Ø ${(2 * n.rOut).toFixed(1)} mm, total height ${height(n.height)} mm, `
       + `max overhang ${n.overhangDeg.toFixed(0)}°${capped}. Prints neck-down with the hook ring captured inside. `
-      + 'Hang the bulb through the opening and loop the string\'s wire around the post at its edge; the flared tip keeps it from slipping off.'
+      + 'Hang the bulb through the opening and loop the string\'s wire around one of the four posts at its edge (the others are spares); the flared tips keep it from slipping off.'
       + (n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter or shrink the opening.');
   }
   scheduleModelRefresh();
