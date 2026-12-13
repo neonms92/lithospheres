@@ -95,7 +95,7 @@ for (const id of Object.values(paramIds)) {
 }
 $('lightOn').addEventListener('change', applyParams);
 // Each preset's default backlight colour, applied when the preset is picked.
-const PRESET_LIGHT = { stringlight: '#37aae1' }; // #21a1de with 10% more lightness
+const PRESET_LIGHT = { tealight: '#ffd9a6', stringlight: '#37aae1' }; // string light: #21a1de, 10% lighter
 $('pModel').addEventListener('change', () => {
   const c = PRESET_LIGHT[$('pModel').value];
   if (c) { $('pLightColor').value = c; applyParams(); }
