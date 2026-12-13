@@ -312,7 +312,7 @@ export function cupHookLayout(rIn, H, g) {
   const ra = rIn + r / 2;               // hinge axis distance from the centre (half sunk into the ring)
   const W = Lm / 2 + g;                 // notch in the ring around the hook knuckle: half-width…
   const back = r + g;                   // …and depth behind the axis
-  const bw = 2.5;                       // hook band width
+  const bw = 3;                         // hook band width
   const cg = g + 0.3;                   // hook clearance (a little extra for the swing)
   const step = bw + cg;                 // the curl steps in by this much, so the two hooks interleave
   const dEnd = Math.hypot(Lm / 2 + ct, ra - r);  // nearest point of a ring-side knuckle to the centre
@@ -333,27 +333,10 @@ export function cupHookLayout(rIn, H, g) {
     const t = (s - s1) / (Math.PI - s1);
     return rho1 - (rho1 - rhoTop) * t * t * (3 - 2 * t);
   };
-  // Teardrop pinch notch in the inside of the curl at its top (opposite the hinge, where the wire
-  // rests when the hook stands up): a rounded V cut into the band, flanked by two small lips, so
-  // the wire wedges in and resists sliding. innerAt(s) is how far the band's inner edge sits in from
-  // the centreline.
-  const sN = Math.PI;                  // notch centre
-  const nMouth = 1.3, nR = 0.3;        // notch half-width at the mouth; radius at its point
-  const dPoint = bw / 2 - 0.9;         // the point reaches 0.9 into the band…
-  const lip = 1.0, lipW = 1.0;         // …and the lips stand this far proud of the band, this wide
-  const dMouth = bw / 2 + lip;
-  const kV = (dMouth - dPoint) / (Math.hypot(nMouth, nR) - nR);
-  const innerAt = (s) => {
-    const x = Math.abs(s - sN) * (rhoAt(s) - bw / 2);   // distance along the inner edge
-    if (x <= nMouth) return dPoint + kV * (Math.hypot(x, nR) - nR);
-    if (x <= nMouth + lipW) return bw / 2 + lip * (1 + Math.cos(Math.PI * (x - nMouth) / lipW)) / 2;
-    return bw / 2;
-  };
-  const notchSpan = (nMouth + lipW) / (rhoTop - bw / 2) + 0.05;   // s either side of sN it covers
   // The ring's flat must reach past the notch and the ring-side knuckles.
   const rNeed = Math.max(Math.hypot(W, ra + back), Math.hypot(Lm / 2 + ct + e, ra + r)) + 1.2;
-  const fits = rhoTop - bw / 2 >= 1.5;   // room for the wire inside the curl
-  return { r, coneH, ct, Lm, e, ra, W, back, bw, cg, innerAt, sN, notchSpan, rho1, theta, rhoTip, rhoTop, rhoAt, rNeed, fits, g, H };
+  const fits = rhoTop - bw / 2 >= 1.25;  // room for the wire inside the curl (2.5 mm across)
+  return { r, coneH, ct, Lm, e, ra, W, back, bw, cg, rho1, theta, rhoTip, rhoTop, rhoAt, rNeed, fits, g, H };
 }
 
 /** Closed solids in the print frame (x, y on the bed, z up), mapped into the model by `P`. */
@@ -585,19 +568,13 @@ function buildHookRing(mb, n, res) {
     const at = (sA) => { const a = -Math.PI / 2 + sA, rho = h.rhoAt(sA); return [rho * Math.cos(a), rho * Math.sin(a)]; };
     const pairs = [];
     let tEnd = null, cEnd = null;
-    // Even steps along the curl, plus fine ones through the notch.
-    const ss = [];
-    for (let j = 0; j <= N; j++) ss.push((h.theta * j) / N);
-    for (let j = 0; j <= 160; j++) ss.push(h.sN - h.notchSpan + (2 * h.notchSpan * j) / 160);
-    ss.sort((a, b) => a - b);
-    const sList = ss.filter((v, i) => v >= 0 && v <= h.theta && (i === 0 || v - ss[i - 1] > 1e-6));
-    for (const sA of sList) {
-      const c = at(sA), d = 1e-4;
+    for (let j = 0; j <= N; j++) {
+      const sA = (h.theta * j) / N, c = at(sA), d = 1e-4;
       const p0 = at(Math.max(0, sA - d)), p1 = at(Math.min(h.theta, sA + d));
       const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), t = [(p1[0] - p0[0]) / L, (p1[1] - p0[1]) / L];
       const nO = [t[1], -t[0]];               // outward normal of a counter-clockwise curl
-      const w = h.bw / 2, wi = h.innerAt(sA);
-      pairs.push([[c[0] + w * nO[0], c[1] + w * nO[1]], [c[0] - wi * nO[0], c[1] - wi * nO[1]]]);
+      const w = h.bw / 2;
+      pairs.push([[c[0] + w * nO[0], c[1] + w * nO[1]], [c[0] - w * nO[0], c[1] - w * nO[1]]]);
       tEnd = t; cEnd = c;
     }
     F.stripPrism(pairs, 0, h.H);
