@@ -42,14 +42,14 @@
           <input autocomplete="off" type="file" id="imageUpload" accept="image/*" multiple hidden>
           <span>Upload images…</span>
         </label>
-        <p class="hint">Or paste an image anywhere on the page (Ctrl/Cmd+V). Click a thumbnail to cut a circle from it, or use it as the background.</p>
+        <p class="hint">Or paste an image anywhere on the page (Ctrl/Cmd+V). Click a thumbnail to cut a circle or rectangle from it, or use it as the background.</p>
         <div id="library" class="library"></div>
       </section>
 
       <section>
         <h2>Background</h2>
         <div class="row">
-          <label>Color <input autocomplete="off" type="color" id="bgColor" value="#5e5c64"></label>
+          <div class="field" title="Background gray level: 0 is black (thickest), 255 is white (thinnest)">Gray (0–255) <span id="bgGrayField"></span></div>
           <label>Fit
             <select autocomplete="off" id="bgFit">
               <option value="cover">Cover</option>
@@ -89,15 +89,15 @@
         <datalist id="fontNames"></datalist>
         <div class="row">
           <label>Size <input autocomplete="off" type="number" id="textSize" value="120" min="8" max="1000"></label>
-          <label>Color <input autocomplete="off" type="color" id="textColor" value="#000000"></label>
+          <label>Color <input autocomplete="off" type="color" id="textColor" value="#ffffff"></label>
         </div>
         <div class="row">
           <label class="check"><input autocomplete="off" type="checkbox" id="textBold"> Bold</label>
           <label class="check"><input autocomplete="off" type="checkbox" id="textItalic"> Italic</label>
         </div>
         <div class="row">
-          <label>Outline <input autocomplete="off" type="number" id="textStroke" value="0" min="0" max="40"></label>
-          <label>Outline color <input autocomplete="off" type="color" id="textStrokeColor" value="#ffffff"></label>
+          <label>Outline <input autocomplete="off" type="number" id="textStroke" value="4" min="0" max="40"></label>
+          <label>Outline color <input autocomplete="off" type="color" id="textStrokeColor" value="#000000"></label>
         </div>
         <button id="btnAddText" class="primary">Add text</button>
         <p id="fontStatus" class="hint"></p>
@@ -121,11 +121,7 @@
 
         <div id="selectionPanel" class="selection" hidden>
           <h3 id="selTitle">Selected</h3>
-          <div class="row">
-            <label>Size <input autocomplete="off" type="range" id="selSize" min="16" max="2048"></label>
-            <label>Rotation <input autocomplete="off" type="range" id="selRot" min="-180" max="180"></label>
-            <label>Opacity <input autocomplete="off" type="range" id="selOpacity" min="0" max="1" step="0.01"></label>
-          </div>
+          <div id="selSettings" class="settings"></div>
           <div id="selTextFields" class="row" hidden>
             <textarea autocomplete="off" id="selText" rows="2"></textarea>
             <label>Font <input autocomplete="off" type="text" id="selFont" list="fontNames"></label>
@@ -136,7 +132,7 @@
             <label class="check"><input autocomplete="off" type="checkbox" id="selItalic"> Italic</label>
           </div>
           <div class="row">
-            <button id="selRecut" class="small">Re-cut circle…</button>
+            <button id="selRecut" class="small" title="Or tap the selected cut-out again">Re-cut…</button>
             <button id="selUp" class="small">Bring forward</button>
             <button id="selDown" class="small">Send backward</button>
             <button id="selDup" class="small">Duplicate</button>
@@ -181,10 +177,8 @@
             <label>Top opening Ø <input autocomplete="off" type="number" id="pTop" value="0" min="0" max="400" step="1"></label>
           </div>
           <div class="grid" id="stringlightFields" hidden>
-            <label title="Hole the bulb and socket hang through">Bulb hole Ø <input autocomplete="off" type="number" id="pBulbHole" value="24" min="4" max="40" step="0.5"></label>
-            <label title="Solid ring between the bulb hole and the curved part of each wire slot">Bulb-to-slot spacing <input autocomplete="off" type="number" id="pSlotSpacing" value="4" min="1" max="15" step="0.5"></label>
             <label title="Depth of the spinning hook ring; the neck bore matches it">Hook ring depth <input autocomplete="off" type="number" id="pRingDepth" value="4" min="3" max="12" step="0.5"></label>
-            <label title="Width of the two L-shaped wire slots. 8 mm leaves room for any common light-string wire">Wire slot width <input autocomplete="off" type="number" id="pWireSlot" value="8" min="0.8" max="10" step="0.1"></label>
+            <label title="Open distance between the hook post and the edge of the ring's hole: the wire goes through here and around the post">Wire gap (post to edge) <input autocomplete="off" type="number" id="pWireSlot" value="8" min="2" max="20" step="0.5"></label>
             <label title="Steepest overhang allowed when printed neck-down, measured from vertical (slicer convention). Sets where the teardrop cap leaves the sphere">Printer Max Overhang (° from vertical) <input autocomplete="off" type="number" id="pOverhang" value="60" min="20" max="80" step="1"></label>
             <label title="Clearance between the spinning ring and the neck">Print-in-place gap <input autocomplete="off" type="number" id="pGap" value="0.4" min="0.15" max="1" step="0.05"></label>
           </div>
@@ -226,15 +220,20 @@
     </section>
   </main>
 
-  <!-- Circle cutter modal -->
+  <!-- Cutter modal (circle or rectangle) -->
   <div id="cutter" class="modal" hidden tabindex="-1">
     <div class="modal-box">
-      <h2>Cut a circle</h2>
-      <p class="hint">Drag inside the circle to move it, drag its edge (or scroll, or pinch) to resize, click elsewhere to re-centre.</p>
+      <h2>Cut out a shape</h2>
+      <p class="hint">Drag inside the shape to move it, drag its edge to resize (scroll up to shrink, down to grow, or pinch), click elsewhere to re-centre. New cuts start with your last shape, size and fade.</p>
       <div class="cutter-body">
         <div class="cut-stage"><canvas id="cutCanvas"></canvas></div>
         <div class="cut-side">
           <canvas id="cutPreview" width="200" height="200"></canvas>
+          <fieldset>
+            <legend>Shape</legend>
+            <label class="check"><input autocomplete="off" type="radio" name="cutShape" value="circle" checked> Circle</label>
+            <label class="check"><input autocomplete="off" type="radio" name="cutShape" value="rect"> Rectangle</label>
+          </fieldset>
           <fieldset>
             <legend>Border fade</legend>
             <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="black" checked> Fade to black</label>
@@ -246,7 +245,7 @@
           </label>
           <div class="row">
             <button id="cutCancel">Cancel</button>
-            <button id="cutOk" class="primary">Add circle to design</button>
+            <button id="cutOk" class="primary">Add cut-out to design</button>
           </div>
         </div>
       </div>

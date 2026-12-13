@@ -4,9 +4,9 @@
 
 export const LAYER_DEFS = {
   stars: { label: 'Starbursts', defaults: { on: true, color: '#ffffff', amount: 40, size: 60, seed: 11 } },
-  mountains: { label: 'Under mountains', defaults: { on: true, color: '#111111', amount: 9, size: 45, seed: 23 } },
-  forest: { label: 'Under forest', defaults: { on: true, color: '#000000', amount: 24, size: 30, seed: 37 } },
-  snow: { label: 'Under snowflakes', defaults: { on: true, color: '#ffffff', amount: 18, size: 50, seed: 51 } },
+  mountains: { label: 'Mountains', defaults: { on: true, color: '#111111', amount: 9, size: 45, seed: 23 } },
+  forest: { label: 'Forest', defaults: { on: true, color: '#000000', amount: 24, size: 30, seed: 37 } },
+  snow: { label: 'Snowflakes', defaults: { on: true, color: '#ffffff', amount: 18, size: 50, seed: 51 } },
 };
 export const LAYER_ORDER = ['stars', 'mountains', 'forest', 'snow'];
 

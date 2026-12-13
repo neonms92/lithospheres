@@ -1,5 +1,6 @@
 import { Designer, SRC_W, SRC_H, newId, bumpId, DEFAULT_BANDS, BAND_KEYS } from './editor.js';
-import { CircleCutter, renderCircle } from './cutter.js';
+import { CircleCutter, renderCut } from './cutter.js';
+import { numField, ICONS } from './numfield.js';
 import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { LAYER_DEFS, LAYER_ORDER, LAYER_CONTROLS, defaultLayers } from './scenery.js';
 import { SpherePreview } from './preview.js';
@@ -18,7 +19,7 @@ let library = [];
 // ---------------------------------------------------------------- parameters
 const paramIds = {
   model: 'pModel', tealightDiameter: 'pTealightDia', tealightClearance: 'pTealightClear',
-  bulbHole: 'pBulbHole', slotSpacing: 'pSlotSpacing', ringDepth: 'pRingDepth', wireSlot: 'pWireSlot', overhang: 'pOverhang', gap: 'pGap',
+  ringDepth: 'pRingDepth', wireSlot: 'pWireSlot', overhang: 'pOverhang', gap: 'pGap',
   diameter: 'pDiameter', tMin: 'pTMin', tMax: 'pTMax', topOpening: 'pTop',
   collar: 'pCollar', reliefSide: 'pRelief', gamma: 'pGamma', resolution: 'pResolution',
   lightColor: 'pLightColor', exposure: 'pExposure', attenuation: 'pAttenuation',
@@ -78,8 +79,8 @@ function applyParams() {
       ? ` (the cap starts at ${n.overhangDeg.toFixed(0)}° because the neck needs the room)` : '';
     $('modelInfo').textContent = `Neck opening Ø ${(2 * n.rTop).toFixed(1)} mm, hook ring Ø ${(2 * n.rOut).toFixed(1)} mm, total height ${height(n.height)} mm, `
       + `max overhang ${n.overhangDeg.toFixed(0)}°${capped}. Prints neck-down with the hook ring captured inside. `
-      + 'Drop the bulb through the ring with its wires in the two straight slots, then turn the ring a quarter turn to lock them in the arcs.'
-      + (n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter, or shrink the bulb hole, slot spacing or slot width.');
+      + 'Pass the light string\'s wire through the gap and around the post; the flared tip keeps it from slipping off.'
+      + (n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter or shrink the wire gap.');
   }
   scheduleModelRefresh();
   const warn = [];
@@ -214,7 +215,7 @@ function renderLibrary() {
     const acts = document.createElement('div');
     acts.className = 'thumb-actions';
     const cut = document.createElement('button');
-    cut.textContent = 'Cut circle';
+    cut.textContent = 'Cut out';
     cut.onclick = () => cutCircleFrom(entry);
     const bg = document.createElement('button');
     bg.textContent = 'Background';
@@ -253,7 +254,21 @@ async function cutCircleFrom(entry) {
 }
 
 // ---------------------------------------------------------------- background
-$('bgColor').addEventListener('input', (e) => { designer.bg.color = e.target.value; designer.changed(); });
+// Background colour is a gray level (0 black … 255 white): only brightness matters to a lithophane.
+const grayOf = (hex) => {
+  const n = parseInt(String(hex).replace('#', ''), 16) || 0;
+  return Math.round(0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255));
+};
+const grayHex = (g) => `#${Math.round(g).toString(16).padStart(2, '0').repeat(3)}`;
+const bgGray = numField({
+  min: 0, max: 255, step: 1, value: grayOf(designer.bg.color), swatch: true,
+  onInput: (v) => { designer.bg.color = grayHex(v); designer.changed(); },
+});
+$('bgGrayField').replaceWith(bgGray.el);
+function setBgColor(hex) {
+  designer.bg.color = grayHex(grayOf(hex));
+  bgGray.set(grayOf(hex));
+}
 $('bgFit').addEventListener('change', (e) => { designer.bg.fit = e.target.value; designer.changed(); });
 $('bgClear').addEventListener('click', () => { designer.bg.image = null; designer.bg.libId = null; designer.changed(); });
 $('bgZoom').addEventListener('input', (e) => designer.zoomBackground(+e.target.value / (designer.bg.zoom || 1)));
@@ -268,7 +283,7 @@ function resetBgPosition() {
 }
 
 // ---------------------------------------------------------------- scenery layers
-const NIGHT_BG = '#5e5c64';
+const NIGHT_BG = '#5d5d5d'; // gray of #5e5c64
 function renderSceneryControls() {
   const box = $('sceneryLayers');
   box.innerHTML = '';
@@ -292,22 +307,20 @@ function renderSceneryControls() {
     body.hidden = !L.on;
     for (const prop of ['amount', 'size']) {
       const [label, min, max, step] = LAYER_CONTROLS[key][prop];
-      const lab = document.createElement('label');
+      const lab = document.createElement('div');
+      lab.className = 'field';
       lab.textContent = label;
-      const r = document.createElement('input');
-      Object.assign(r, { type: 'range', min, max, step, value: L[prop], autocomplete: 'off' });
-      r.addEventListener('input', () => { L[prop] = +r.value; designer.changed(); });
-      lab.append(r);
+      const f = numField({ min, max, step, value: L[prop], onInput: (v) => { L[prop] = v; designer.changed(); } });
+      lab.append(f.el);
       body.append(lab);
     }
     if (key === 'stars') {
       const night = document.createElement('button');
       night.className = 'small';
       night.textContent = 'Set Background to Night';
-      night.title = `Set the background color to ${NIGHT_BG}`;
+      night.title = `Set the background gray to ${grayOf(NIGHT_BG)}`;
       night.addEventListener('click', () => {
-        designer.bg.color = NIGHT_BG;
-        $('bgColor').value = NIGHT_BG;
+        setBgColor(NIGHT_BG);
         designer.changed();
       });
       body.append(night);
@@ -370,7 +383,7 @@ function renderSelection() {
   const it = designer.selected;
   $('selectionPanel').hidden = !it;
   if (!it) return;
-  $('selTitle').textContent = it.type === 'circle' ? 'Selected circle' : 'Selected text';
+  $('selTitle').textContent = it.type === 'circle' ? `Selected ${it.crop?.shape === 'rect' ? 'rectangle' : 'circle'}` : 'Selected text';
   $('selTextFields').hidden = it.type !== 'text';
   $('selRecut').hidden = it.type !== 'circle';
   syncSelectionInputs();
@@ -379,11 +392,7 @@ function renderSelection() {
 function syncSelectionInputs() {
   const it = designer.selected;
   if (!it) return;
-  $('selSize').max = it.type === 'text' ? 600 : SRC_H * 1.5;
-  $('selSize').min = 8;
-  $('selSize').value = it.size;
-  $('selRot').value = it.rotation;
-  $('selOpacity').value = it.opacity ?? 1;
+  renderSettings(it);
   if (it.type === 'text') {
     if (document.activeElement !== $('selText')) $('selText').value = it.text;
     if (document.activeElement !== $('selFont')) $('selFont').value = it.font;
@@ -401,9 +410,132 @@ const onSel = (id, fn, evt = 'input') => $(id).addEventListener(evt, (e) => {
   fn(it, e.target);
   designer.changed();
 });
-onSel('selSize', (it, el) => (it.size = +el.value));
-onSel('selRot', (it, el) => (it.rotation = +el.value));
-onSel('selOpacity', (it, el) => (it.opacity = +el.value));
+// ---- per-layer settings: slider + textbox, copy / paste, and "Linked" to the first layer
+const libImage = (it) => library.find((l) => l.id === it.libId)?.img || null;
+const SETTINGS = [
+  { key: 'size', label: 'Size', min: 8, max: (it) => (it.type === 'text' ? 600 : SRC_H * 1.5), step: 1,
+    get: (it) => Math.round(it.size), set: (it, v) => { it.size = v; } },
+  { key: 'rotation', label: 'Rotation °', min: -180, max: 180, step: 1,
+    get: (it) => Math.round(it.rotation || 0), set: (it, v) => { it.rotation = v; } },
+  { key: 'opacity', label: 'Opacity %', min: 0, max: 100, step: 1,
+    get: (it) => Math.round((it.opacity ?? 1) * 100), set: (it, v) => { it.opacity = v / 100; } },
+  { key: 'feather', label: 'Fade width %', min: 0, max: 60, step: 1,
+    applies: (it) => it.type === 'circle' && !!it.crop && !!libImage(it),
+    get: (it) => it.crop.feather, set: (it, v) => {
+      if (it.crop.feather === v) return;
+      it.crop.feather = v;
+      it.canvas = renderCut(libImage(it), it.crop);
+    } },
+];
+const applies = (s, it) => !s.applies || s.applies(it);
+const settingsClip = {};
+let settingRows = {};
+
+/** Linked layers take each linked setting's value from the first (bottom) layer. */
+function syncLinks() {
+  const [first, ...rest] = designer.items;
+  if (!first) return;
+  for (const it of rest) {
+    if (!it.links) continue;
+    for (const s of SETTINGS) {
+      if (!it.links[s.key] || !applies(s, it) || !applies(s, first)) continue;
+      const v = s.get(first);
+      if (s.get(it) !== v) s.set(it, v);
+    }
+  }
+}
+designer.beforeRender = syncLinks;
+
+function iconButton(icon, title) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'small icon-btn';
+  b.innerHTML = ICONS[icon];
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  return b;
+}
+
+function renderSettings(it) {
+  const box = $('selSettings');
+  const isFirst = designer.items[0]?.id === it.id;
+  // Rebuild only when the item (or its first-layer status) changes; otherwise just refresh values.
+  const sig = `${it.id}|${isFirst}|${SETTINGS.map((s) => applies(s, it)).join()}`;
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    box.innerHTML = '';
+    settingRows = {};
+    for (const s of SETTINGS) {
+      if (!applies(s, it)) continue;
+      const row = document.createElement('div');
+      row.className = 'setting';
+      const name = document.createElement('span');
+      name.className = 'setting-name';
+      name.textContent = s.label;
+      const slider = document.createElement('input');
+      Object.assign(slider, { type: 'range', min: s.min, max: typeof s.max === 'function' ? s.max(it) : s.max, step: s.step, autocomplete: 'off' });
+      const num = document.createElement('input');
+      Object.assign(num, { type: 'number', min: slider.min, max: slider.max, step: s.step, autocomplete: 'off' });
+      num.inputMode = 'numeric';
+      const apply = (v) => {
+        const cur = designer.selected;
+        if (!cur || !Number.isFinite(v)) return;
+        s.set(cur, Math.min(Math.max(v, +slider.min), +slider.max));
+        designer.changed();
+        syncSelectionInputs();
+      };
+      slider.addEventListener('input', () => apply(+slider.value));
+      num.addEventListener('input', () => apply(parseFloat(num.value)));
+      const copy = iconButton('copy', `Copy ${s.label.replace(/ [%°]$/, '').toLowerCase()}`);
+      copy.addEventListener('click', () => {
+        const cur = designer.selected;
+        if (!cur) return;
+        settingsClip[s.key] = s.get(cur);
+        navigator.clipboard?.writeText(String(settingsClip[s.key])).catch(() => {});
+        copy.classList.add('flash');
+        setTimeout(() => copy.classList.remove('flash'), 400);
+      });
+      const paste = iconButton('paste', `Paste ${s.label.replace(/ [%°]$/, '').toLowerCase()}`);
+      paste.addEventListener('click', async () => {
+        let v = settingsClip[s.key];
+        if (v === undefined) {
+          try { v = parseFloat(await navigator.clipboard.readText()); } catch { v = NaN; }
+        }
+        apply(v);
+      });
+      row.append(name, slider, num, copy, paste);
+      let link = null;
+      if (!isFirst) {
+        link = iconButton('link', 'Linked: copy this setting from the first layer');
+        link.classList.add('link-btn');
+        link.addEventListener('click', () => {
+          const cur = designer.selected;
+          if (!cur) return;
+          cur.links = { ...(cur.links || {}), [s.key]: !cur.links?.[s.key] };
+          designer.changed();
+          syncSelectionInputs();
+        });
+        row.append(link);
+      }
+      box.append(row);
+      settingRows[s.key] = { slider, num, paste, link };
+    }
+  }
+  for (const s of SETTINGS) {
+    const r = settingRows[s.key];
+    if (!r) continue;
+    const v = s.get(it);
+    r.slider.value = v;
+    if (document.activeElement !== r.num) r.num.value = v;
+    const linked = !isFirst && !!it.links?.[s.key];
+    r.slider.disabled = r.num.disabled = r.paste.disabled = linked;
+    if (r.link) {
+      r.link.classList.toggle('on', linked);
+      r.link.setAttribute('aria-pressed', String(linked));
+      r.link.title = linked ? 'Linked to the first layer (click to unlink)' : 'Link: copy this setting from the first layer';
+    }
+  }
+}
 onSel('selText', (it, el) => (it.text = el.value || ' '));
 onSel('selColor', (it, el) => (it.color = el.value));
 onSel('selStroke', (it, el) => (it.stroke = +el.value || 0));
@@ -430,19 +562,22 @@ $('selDown').addEventListener('click', () => designer.moveItem(designer.selected
 $('selDup').addEventListener('click', () => {
   const it = designer.selected;
   if (!it) return;
-  designer.addItem({ ...it, crop: it.crop && { ...it.crop }, id: newId(), x: (it.x + 60) % SRC_W, y: Math.min(it.y + 40, SRC_H) });
+  designer.addItem({ ...it, crop: it.crop && { ...it.crop }, links: it.links && { ...it.links }, id: newId(), x: (it.x + 60) % SRC_W, y: Math.min(it.y + 40, SRC_H) });
 });
-$('selRecut').addEventListener('click', async () => {
-  const it = designer.selected;
+async function recut(it) {
   if (!it || it.type !== 'circle') return;
   const entry = library.find((l) => l.id === it.libId);
-  if (!entry) { alertMsg('The original image for this circle is no longer in the library.'); return; }
+  if (!entry) { alertMsg('The original image for this cut-out is no longer in the library.'); return; }
   const res = await cutter.open(entry.img, it.crop);
   if (!res) return;
   it.crop = res.crop;
   it.canvas = res.canvas;
   designer.changed();
-});
+  renderSelection();
+}
+$('selRecut').addEventListener('click', () => recut(designer.selected));
+// Tapping or clicking an already-selected cut-out (without dragging) opens the re-cut dialog.
+designer.addEventListener('revise', (e) => recut(e.detail));
 
 window.addEventListener('keydown', (e) => {
   if (!$('cutter').hidden) return;
@@ -479,8 +614,13 @@ function renderLayers() {
     if (it.type === 'circle') {
       const c = document.createElement('canvas');
       c.width = c.height = 56;
-      c.getContext('2d').drawImage(it.canvas, 0, 0, 56, 56);
-      li.append(c, document.createTextNode(`Circle${it.crop ? ` (${it.crop.fade === 'none' ? 'hard edge' : `fade to ${it.crop.fade}`})` : ''}`));
+      const ar = it.canvas.width / it.canvas.height;
+      c.getContext('2d').clearRect(0, 0, 56, 56);
+      c.getContext('2d').drawImage(it.canvas, 28 - 28 * Math.min(1, ar), 28 - 28 * Math.min(1, 1 / ar), 56 * Math.min(1, ar), 56 * Math.min(1, 1 / ar));
+      const shape = it.crop?.shape === 'rect' ? 'Rectangle' : 'Circle';
+      if (it.crop?.shape === 'rect') c.style.borderRadius = '4px';
+      const linked = Object.values(it.links || {}).some(Boolean) && designer.items[0] !== it ? ' · linked' : '';
+      li.append(c, document.createTextNode(`${shape}${it.crop ? ` (${it.crop.fade === 'none' ? 'hard edge' : `fade to ${it.crop.fade}`})` : ''}${linked}`));
     } else {
       const s = document.createElement('span');
       s.className = 'swatch';
@@ -600,7 +740,7 @@ async function deserialise(data) {
   $('bgZoom').value = designer.bg.zoom;
   $('bgWrap').checked = designer.bg.wrap;
   designer.bg.image = library.find((l) => l.id === designer.bg.libId)?.img || null;
-  $('bgColor').value = designer.bg.color;
+  setBgColor(designer.bg.color);
   $('bgFit').value = designer.bg.fit;
   const items = [];
   for (const it of data.items || []) {
@@ -608,7 +748,7 @@ async function deserialise(data) {
     if (it.type === 'circle') {
       const entry = library.find((l) => l.id === it.libId);
       let canvas;
-      if (entry && it.crop) canvas = renderCircle(entry.img, it.crop);
+      if (entry && it.crop) canvas = renderCut(entry.img, it.crop);
       else if (it.src) {
         const img = await loadImage(it.src);
         canvas = document.createElement('canvas');
