@@ -312,7 +312,7 @@ export function cupHookLayout(rIn, H, g) {
   const ra = rIn + r / 2;               // hinge axis distance from the centre (half sunk into the ring)
   const W = Lm / 2 + g;                 // notch in the ring around the hook knuckle: half-width…
   const back = r + g;                   // …and depth behind the axis
-  const bw = 2.5;                       // hook band width
+  const bw = 3;                         // hook band width
   const cg = g + 0.3;                   // hook clearance (a little extra for the swing)
   const step = bw + cg;                 // the curl steps in by this much, so the two hooks interleave
   const dEnd = Math.hypot(Lm / 2 + ct, ra - r);  // nearest point of a ring-side knuckle to the centre
@@ -335,7 +335,7 @@ export function cupHookLayout(rIn, H, g) {
   };
   // The ring's flat must reach past the notch and the ring-side knuckles.
   const rNeed = Math.max(Math.hypot(W, ra + back), Math.hypot(Lm / 2 + ct + e, ra + r)) + 1.2;
-  const fits = rhoTop - bw / 2 >= 1.5;   // room for the wire inside the curl
+  const fits = rhoTop - bw / 2 >= 1.25;  // room for the wire inside the curl (2.5 mm across)
   return { r, coneH, ct, Lm, e, ra, W, back, bw, cg, rho1, theta, rhoTip, rhoTop, rhoAt, rNeed, fits, g, H };
 }
 

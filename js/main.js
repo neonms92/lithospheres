@@ -80,7 +80,7 @@ function applyParams() {
     $('modelInfo').textContent = `Neck opening Ø ${(2 * n.rTop).toFixed(1)} mm, hook ring Ø ${(2 * n.rOut).toFixed(1)} mm, total height ${height(n.height)} mm, `
       + `max overhang ${n.overhangDeg.toFixed(0)}°${capped}. Prints neck-down with the hook ring captured inside. `
       + 'Two hooks print flat in the opening, curled around each other, each on a print-in-place hinge sunk into the ring: swing one 90° out of the neck and slide the string\'s wire into its mouth from the side.'
-      + (!n.hooks.fits ? ' ⚠ The hooks need an opening of at least 18.5 mm.'
+      + (!n.hooks.fits ? ' ⚠ The hooks need an opening of at least 20 mm.'
         : n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter or shrink the opening.');
   }
   scheduleModelRefresh();
