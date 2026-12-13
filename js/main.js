@@ -379,13 +379,20 @@ $('btnAddText').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------- selection panel
+// Several layers can be selected: the panel shows the primary one's values, and every change
+// applies to all of them.
+const selItems = () => designer.selectedItems;
 function renderSelection() {
   const it = designer.selected;
   $('selectionPanel').hidden = !it;
   if (!it) return;
-  $('selTitle').textContent = it.type === 'circle' ? `Selected ${it.crop?.shape === 'rect' ? 'rectangle' : 'circle'}` : 'Selected text';
+  const n = designer.selectedIds.size;
+  $('selTitle').textContent = n > 1 ? `${n} layers selected`
+    : it.type === 'circle' ? `Selected ${it.crop?.shape === 'rect' ? 'rectangle' : 'circle'}` : 'Selected text';
   $('selTextFields').hidden = it.type !== 'text';
-  $('selRecut').hidden = it.type !== 'circle';
+  $('selRecut').hidden = it.type !== 'circle' || n > 1;
+  $('selDup').textContent = n > 1 ? 'Duplicate all' : 'Duplicate';
+  $('selDelete').textContent = n > 1 ? 'Delete all' : 'Delete';
   syncSelectionInputs();
 }
 
@@ -405,9 +412,9 @@ function syncSelectionInputs() {
 }
 
 const onSel = (id, fn, evt = 'input') => $(id).addEventListener(evt, (e) => {
-  const it = designer.selected;
-  if (!it) return;
-  fn(it, e.target);
+  const items = selItems().filter((it) => it.type === 'text');
+  if (!items.length) return;
+  for (const it of items) fn(it, e.target);
   designer.changed();
 });
 // ---- per-layer settings: slider + textbox, copy / paste, and "Linked" to the first layer
@@ -478,9 +485,13 @@ function renderSettings(it) {
       Object.assign(num, { type: 'number', min: slider.min, max: slider.max, step: s.step, autocomplete: 'off' });
       num.inputMode = 'numeric';
       const apply = (v) => {
-        const cur = designer.selected;
-        if (!cur || !Number.isFinite(v)) return;
-        s.set(cur, Math.min(Math.max(v, +slider.min), +slider.max));
+        if (!designer.selected || !Number.isFinite(v)) return;
+        const first = designer.items[0];
+        for (const cur of selItems()) {
+          if (!applies(s, cur) || (cur !== first && cur.links?.[s.key])) continue; // linked ones follow the first layer
+          const max = typeof s.max === 'function' ? s.max(cur) : s.max;
+          s.set(cur, Math.min(Math.max(v, s.min), max));
+        }
         designer.changed();
         syncSelectionInputs();
       };
@@ -509,9 +520,10 @@ function renderSettings(it) {
       link.classList.add('link-btn');
       if (isFirst) { link.style.visibility = 'hidden'; link.tabIndex = -1; link.setAttribute('aria-hidden', 'true'); }
       link.addEventListener('click', () => {
-        const cur = designer.selected;
-        if (!cur || cur === designer.items[0]) return;
-        cur.links = { ...(cur.links || {}), [s.key]: !cur.links?.[s.key] };
+        const targets = selItems().filter((cur) => cur !== designer.items[0]);
+        if (!targets.length) return;
+        const on = !targets.every((cur) => cur.links?.[s.key]);
+        for (const cur of targets) cur.links = { ...(cur.links || {}), [s.key]: on };
         designer.changed();
         syncSelectionInputs();
       });
@@ -526,7 +538,9 @@ function renderSettings(it) {
     const v = s.get(it);
     r.slider.value = v;
     if (document.activeElement !== r.num) r.num.value = v;
-    const linked = !isFirst && !!it.links?.[s.key];
+    // Locked only when every selected layer (other than the first) is linked for this setting.
+    const others = selItems().filter((x) => x !== designer.items[0]);
+    const linked = others.length > 0 && others.length === designer.selectedIds.size && others.every((x) => x.links?.[s.key]);
     r.slider.disabled = r.num.disabled = r.paste.disabled = linked;
     if (r.link) {
       r.link.classList.toggle('on', linked);
@@ -542,26 +556,44 @@ onSel('selStrokeColor', (it, el) => (it.strokeColor = el.value));
 onSel('selItalic', (it, el) => (it.italic = el.checked), 'change');
 
 async function refontSelected() {
-  const it = designer.selected;
-  if (!it || it.type !== 'text') return;
+  const items = selItems().filter((it) => it.type === 'text');
+  if (!items.length) return;
   const family = $('selFont').value.trim();
   if (!family) return;
   const weight = $('selBold').checked ? 700 : 400;
   await ensureFont(family, weight, $('fontStatus'));
-  it.font = family;
-  it.weight = weight;
+  for (const it of items) { it.font = family; it.weight = weight; }
   designer.changed();
 }
 $('selFont').addEventListener('change', refontSelected);
 $('selBold').addEventListener('change', refontSelected);
 
-$('selDelete').addEventListener('click', () => designer.selected && designer.removeItem(designer.selectedId));
-$('selUp').addEventListener('click', () => designer.moveItem(designer.selectedId, 1));
-$('selDown').addEventListener('click', () => designer.moveItem(designer.selectedId, -1));
+function deleteSelected() {
+  for (const it of selItems()) designer.removeItem(it.id);
+}
+/** Move every selected layer one step up (+1) or down (-1), keeping their order among themselves. */
+function shiftSelected(delta) {
+  const ids = selItems().map((it) => it.id);
+  if (delta > 0) ids.reverse();
+  for (const id of ids) {
+    const i = designer.items.findIndex((x) => x.id === id), j = i + delta;
+    if (j < 0 || j >= designer.items.length || designer.selectedIds.has(designer.items[j].id)) continue;
+    designer.moveItem(id, delta);
+  }
+}
+$('selDelete').addEventListener('click', deleteSelected);
+$('selUp').addEventListener('click', () => shiftSelected(1));
+$('selDown').addEventListener('click', () => shiftSelected(-1));
 $('selDup').addEventListener('click', () => {
-  const it = designer.selected;
-  if (!it) return;
-  designer.addItem({ ...it, crop: it.crop && { ...it.crop }, links: it.links && { ...it.links }, id: newId(), x: (it.x + 60) % SRC_W, y: Math.min(it.y + 40, SRC_H) });
+  const src = selItems();
+  if (!src.length) return;
+  const ids = [];
+  for (const it of src) {
+    const copy = { ...it, crop: it.crop && { ...it.crop }, links: it.links && { ...it.links }, id: newId(), x: (it.x + 60) % SRC_W, y: Math.min(it.y + 40, SRC_H) };
+    designer.addItem(copy);
+    ids.push(copy.id);
+  }
+  designer.setSelection(ids);
 });
 async function recut(it) {
   if (!it || it.type !== 'circle') return;
@@ -582,16 +614,24 @@ window.addEventListener('keydown', (e) => {
   if (!$('cutter').hidden) return;
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-  const it = designer.selected;
-  if (!it) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+    if (!designer.items.length) return;
+    e.preventDefault();
+    designer.selectAll();
+    return;
+  }
+  if (e.key === 'Escape') { designer.setMultiMode(false); designer.select(null); return; }
+  const items = selItems();
+  if (!items.length) return;
   const step = e.shiftKey ? 20 : 4;
   const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); designer.removeItem(it.id); }
-  else if (e.key === 'Escape') designer.select(null);
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
   else if (moves[e.key]) {
     e.preventDefault();
-    it.x = (it.x + moves[e.key][0] + SRC_W) % SRC_W;
-    it.y = Math.min(Math.max(it.y + moves[e.key][1], 0), SRC_H);
+    for (const it of items) {
+      it.x = (it.x + moves[e.key][0] + SRC_W) % SRC_W;
+      it.y = Math.min(Math.max(it.y + moves[e.key][1], 0), SRC_H);
+    }
     designer.changed();
   }
 });
@@ -608,30 +648,40 @@ function arrangeLayers() {
   if (!n) return;
   const gap = SRC_W / n;
   const sizes = items.map((it) => designer.halfSize(it));
-  // Reach of each item sideways (allowing for rotation and the round-on-sphere stretch at the equator).
-  const reach = items.map((it, i) => {
-    const [hw, hh] = sizes[i];
-    const a = ((it.rotation || 0) * Math.PI) / 180;
-    return (Math.abs(hw * Math.cos(a)) + Math.abs(hh * Math.sin(a))) * designer.stretchAt(SRC_H / 2);
-  });
-  const height = items.map((it, i) => {
-    const [hw, hh] = sizes[i];
-    const a = ((it.rotation || 0) * Math.PI) / 180;
-    return Math.abs(hw * Math.sin(a)) + Math.abs(hh * Math.cos(a));
-  });
-  // Crowded if any neighbours (including across the seam) would overlap: then alternate raised
-  // and lowered, just far enough apart vertically to clear each other (within limits).
-  let crowded = false;
-  for (let i = 0; i < n && n > 1; i++) if (reach[i] + reach[(i + 1) % n] > gap) crowded = true;
+  const rot = (it) => ((it.rotation || 0) * Math.PI) / 180;
+  // Each item's half-extent sideways and up/down on the canvas (before the round-on-sphere stretch).
+  const reach = items.map((it, i) => Math.abs(sizes[i][0] * Math.cos(rot(it))) + Math.abs(sizes[i][1] * Math.sin(rot(it))));
+  const height = items.map((it, i) => Math.abs(sizes[i][0] * Math.sin(rot(it))) + Math.abs(sizes[i][1] * Math.cos(rot(it))));
+  // Round cut-outs only need to clear each other's circles, so they can tuck in closer than boxes.
+  const radius = items.map((it, i) => (it.type === 'circle' && it.crop?.shape !== 'rect' ? Math.min(sizes[i][0], sizes[i][1]) : null));
+  const PAD = 6;
+  // Vertical distance two neighbours (`gap` apart sideways) need so they don't overlap, where the
+  // canvas is stretched sideways by `st`. 0 if they already clear each other.
+  const needDy = (i, j, st) => {
+    const dx = gap / st; // horizontal distance in unstretched terms
+    if (radius[i] != null && radius[j] != null) {
+      const r = radius[i] + radius[j] + PAD;
+      return dx >= r ? 0 : Math.sqrt(r * r - dx * dx);
+    }
+    return reach[i] + reach[j] + PAD <= dx ? 0 : height[i] + height[j] + PAD;
+  };
+  // Alternate raised and lowered only as far as the tightest neighbouring pair needs. Pairs on the
+  // same level (only across the seam when the count is odd) can't be helped by this.
+  const pairs = [];
+  for (let i = 0; i + 1 < n; i++) pairs.push([i, i + 1]);
+  if (n > 2 && n % 2 === 0) pairs.push([n - 1, 0]);
+  const g = designer.guides;
+  const yTop = (g.theta0 / Math.PI) * SRC_H, yBottom = (g.theta1 / Math.PI) * SRC_H;
+  // Stay well inside the printed band (clear of the String Light cap or the tealight opening).
+  const maxOffset = Math.min(SRC_H * 0.22, (SRC_H / 2 - yTop) * 0.6, (yBottom - SRC_H / 2) * 0.6);
   let offset = 0;
-  if (crowded) {
-    let need = 0;
-    for (let i = 0; i < n; i++) need = Math.max(need, (height[i] + height[(i + 1) % n]) / 2);
-    // Stay well inside the printed band (clear of the String Light cap or the tealight opening).
-    const g = designer.guides;
-    const yTop = (g.theta0 / Math.PI) * SRC_H, yBottom = (g.theta1 / Math.PI) * SRC_H;
-    offset = Math.min(need, SRC_H * 0.22, (SRC_H / 2 - yTop) * 0.6, (yBottom - SRC_H / 2) * 0.6);
+  for (let iter = 0; iter < 4; iter++) {
+    // Off the equator the canvas stretches sideways a little more, so re-check at the new offset.
+    const st = designer.stretchAt(SRC_H / 2 - offset);
+    const want = Math.max(0, ...pairs.map(([i, j]) => needDy(i, j, st))) / 2;
+    offset = Math.min(want, maxOffset);
   }
+  const crowded = offset > 0.5;
   arrangedAt = new Map();
   items.forEach((it, i) => {
     it.x = (i + 0.5) * gap;
@@ -647,6 +697,17 @@ function userMovedSomething() {
   });
 }
 designer.addEventListener('change', () => { if (autoArrange && userMovedSomething()) autoArrange = false; });
+// Select mode (mainly for touch screens): taps on the canvas or the list add and remove layers.
+function syncSelectMode() {
+  const on = designer.multiMode;
+  $('btnSelectMode').textContent = on ? 'Done' : 'Select';
+  $('btnSelectMode').classList.toggle('on', on);
+  $('btnSelectMode').setAttribute('aria-pressed', String(on));
+  $('btnSelectAll').hidden = !on;
+}
+designer.addEventListener('multimode', syncSelectMode);
+$('btnSelectMode').addEventListener('click', () => designer.setMultiMode(!designer.multiMode));
+$('btnSelectAll').addEventListener('click', () => designer.selectAll());
 $('btnArrange').addEventListener('click', () => { autoArrange = true; arrangeLayers(); });
 {
   const add = designer.addItem.bind(designer);
@@ -658,6 +719,7 @@ $('btnArrange').addEventListener('click', () => { autoArrange = true; arrangeLay
   };
 }
 
+let listLongPressAt = 0;
 function renderLayers() {
   const ol = $('layerList');
   ol.innerHTML = '';
@@ -670,7 +732,7 @@ function renderLayers() {
   }
   designer.items.forEach((it) => {
     const li = document.createElement('li');
-    if (it.id === designer.selectedId) li.classList.add('active');
+    if (designer.isSelected(it.id)) li.classList.add('active');
     if (it.type === 'circle') {
       const c = document.createElement('canvas');
       c.width = c.height = 56;
@@ -687,7 +749,39 @@ function renderLayers() {
       s.style.fontFamily = `"${it.font}"`;
       li.append(s, document.createTextNode(`“${it.text.slice(0, 24)}” · ${it.font}`));
     }
-    li.onclick = () => designer.select(it.id);
+    li.addEventListener('click', (e) => {
+      if (performance.now() - listLongPressAt < 1000) { listLongPressAt = 0; return; } // the click that ends a long-press
+      if (e.shiftKey && designer.selected) {
+        // Range from the primary selection to this layer (Ctrl+Shift adds the range).
+        const a = designer.items.findIndex((x) => x.id === designer.selectedId);
+        const b = designer.items.findIndex((x) => x.id === it.id);
+        const range = designer.items.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.id);
+        const base = e.ctrlKey || e.metaKey ? [...designer.selectedIds].filter((id) => !range.includes(id)) : [];
+        designer.setSelection([...base, ...range], it.id);
+      } else if (e.ctrlKey || e.metaKey || designer.multiMode) designer.toggleSelect(it.id);
+      else designer.select(it.id);
+    });
+    // Touch: long-press a row to enter Select mode with that layer selected.
+    let timer = null;
+    li.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' || designer.multiMode) return;
+      const x0 = e.clientX, y0 = e.clientY;
+      timer = setTimeout(() => {
+        listLongPressAt = performance.now();
+        designer.setMultiMode(true);
+        if (!designer.isSelected(it.id)) designer.toggleSelect(it.id);
+        navigator.vibrate?.(20);
+      }, 500);
+      const cancel = (ev) => {
+        if (ev.type === 'pointermove' && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
+        clearTimeout(timer);
+        li.removeEventListener('pointermove', cancel);
+      };
+      li.addEventListener('pointermove', cancel);
+      li.addEventListener('pointerup', cancel, { once: true });
+      li.addEventListener('pointercancel', cancel, { once: true });
+    });
+    li.addEventListener('contextmenu', (e) => { if (designer.multiMode) e.preventDefault(); });
     ol.append(li);
   });
 }
@@ -824,6 +918,7 @@ async function deserialise(data) {
   }
   designer.items = items;
   designer.selectedId = null;
+  designer.selectedIds = new Set();
   renderLibrary();
   applyParams();
   designer.changed();
