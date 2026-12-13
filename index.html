@@ -20,9 +20,6 @@
 <body>
   <header class="topbar">
     <h1>Lithospheres <span>lithophane sphere designer</span></h1>
-    <label class="project-name">Project name
-      <input autocomplete="off" type="text" id="projectName" placeholder="lithosphere" maxlength="80" spellcheck="false">
-    </label>
     <div class="actions">
       <span class="undo-redo">
         <button id="btnUndo" class="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 3.5L2.5 6.5l3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
@@ -30,6 +27,7 @@
       </span>
       <button id="btnNewProject" title="Start over with an empty design and default settings">New project</button>
       <button id="btnOpenProject" title="Open a saved .json project">Open project</button>
+      <input autocomplete="off" type="text" id="projectName" class="project-name" placeholder="Project Name" aria-label="Project name" title="Project name: used for the tab title and downloaded file names" maxlength="80" spellcheck="false">
       <button id="btnSaveProject" title="Save everything to a .json file">Save project</button>
       <button id="btnExportPng" title="Download the flat design as a PNG">Download design PNG</button>
       <button id="btnExportStl" class="primary" title="Generate a printable STL">Export STL</button>
@@ -191,7 +189,7 @@
             <label title="Depth of the spinning hook ring; the neck bore matches it">Hook ring depth <input autocomplete="off" type="number" id="pRingDepth" value="4" min="3" max="12" step="0.5"></label>
             <label title="Diameter of the hook ring's open hole. The post sits just inside its edge, joined to the ring by a short bridge">Opening Ø <input autocomplete="off" type="number" id="pOpening" value="20" min="8" max="60" step="0.5"></label>
             <label title="Steepest overhang allowed when printed neck-down, measured from vertical (slicer convention). Sets where the teardrop cap leaves the sphere">Printer Max Overhang (° from vertical) <input autocomplete="off" type="number" id="pOverhang" value="60" min="20" max="80" step="1"></label>
-            <label title="Clearance between the spinning ring and the neck">Print-in-place gap <input autocomplete="off" type="number" id="pGap" value="0.4" min="0.15" max="1" step="0.05"></label>
+            <label title="Clearance between the spinning ring and the neck">Print-in-place gap <input autocomplete="off" type="number" id="pGap" value="0.6" min="0.15" max="1" step="0.05"></label>
           </div>
           <p id="modelInfo" class="hint"></p>
 
