@@ -23,7 +23,7 @@ export class Designer extends EventTarget {
     this.source.height = SRC_H;
     this.sctx = this.source.getContext('2d', { willReadFrequently: true });
 
-    this.bg = { color: '#5e5c64', image: null, src: null, libId: null, fit: 'cover', offsetX: 0, offsetY: 0, zoom: 1, wrap: true };
+    this.bg = { color: '#5d5d5d', image: null, src: null, libId: null, fit: 'cover', offsetX: 0, offsetY: 0, zoom: 1, wrap: true };
     // Background borders, as fractions of the height, top to bottom:
     // solid colour above cutTop, image fades in until fadeTop, fades out from fadeBottom, solid below cutBottom.
     this.bands = { ...DEFAULT_BANDS };
@@ -91,7 +91,11 @@ export class Designer extends EventTarget {
 
   /** Unrotated, unstretched half extents of an item in source px. */
   halfSize(item) {
-    if (item.type === 'circle') return [item.size / 2, item.size / 2];
+    if (item.type === 'circle') {
+      // Cut-outs: `size` is the longer side; rectangles keep their aspect ratio.
+      const cw = item.canvas?.width || 1, ch = item.canvas?.height || 1, m = Math.max(cw, ch);
+      return [(item.size / 2) * (cw / m), (item.size / 2) * (ch / m)];
+    }
     if (item.type === 'text') {
       const m = this._measureText(item);
       return [m.w / 2, m.h / 2];
@@ -141,13 +145,15 @@ export class Designer extends EventTarget {
       const it = this.items[k];
       const [lx, ly] = this.toLocal(it, px, py);
       const [hw, hh] = this.halfSize(it);
-      if (it.type === 'circle' ? Math.hypot(lx, ly) <= hw : Math.abs(lx) <= hw && Math.abs(ly) <= hh) return it;
+      const round = it.type === 'circle' && it.crop?.shape !== 'rect';
+      if (round ? Math.hypot(lx, ly) <= hw : Math.abs(lx) <= hw && Math.abs(ly) <= hh) return it;
     }
     return null;
   }
 
   // ---------- rendering ----------
   renderSource() {
+    if (this.beforeRender) this.beforeRender(); // e.g. copy linked layer settings
     const ctx = this.sctx;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -220,7 +226,7 @@ export class Designer extends EventTarget {
   }
 
   _drawItem(ctx, it) {
-    const [hw] = this.halfSize(it);
+    const [hw, hh] = this.halfSize(it);
     const sx = this.stretchAt(it.y);
     // Draw up to three copies so items crossing the left/right edge wrap around the seam.
     const reach = Math.hypot(...this.halfSize(it)) * sx;
@@ -233,7 +239,7 @@ export class Designer extends EventTarget {
       ctx.rotate((it.rotation * Math.PI) / 180);
       ctx.globalAlpha = it.opacity ?? 1;
       if (it.type === 'circle') {
-        ctx.drawImage(it.canvas, -hw, -hw, hw * 2, hw * 2);
+        ctx.drawImage(it.canvas, -hw, -hh, hw * 2, hh * 2);
       } else if (it.type === 'text') {
         this._drawText(ctx, it);
       }
@@ -495,12 +501,15 @@ export class Designer extends EventTarget {
         }
         return;
       }
-      if (it.id !== this.selectedId) this.select(it.id);
+      const wasSelected = it.id === this.selectedId;
+      if (!wasSelected) this.select(it.id);
       c.setPointerCapture(e.pointerId);
       const [lx, ly] = this.toLocal(it, px, py);
       this._drag = {
         mode: handle || 'move', item: it, startX: px, startY: py, ox: it.x, oy: it.y,
         startSize: it.size, startDist: Math.max(Math.hypot(lx, ly), 1),
+        // A tap (no drag) on an already-selected item asks to revise it.
+        tap: wasSelected && !handle, cx0: e.clientX, cy0: e.clientY,
       };
     });
     c.addEventListener('pointermove', (e) => {
@@ -517,6 +526,7 @@ export class Designer extends EventTarget {
         c.style.cursor = h === 'scale' ? 'nwse-resize' : h === 'rotate' ? 'grab' : this.hitTest(px, py) ? 'move' : this.bg.image ? 'grab' : 'default';
         return;
       }
+      if (d.tap && Math.hypot(e.clientX - d.cx0, e.clientY - d.cy0) > 6) d.tap = false;
       if (d.mode === 'band') {
         this.setBand(d.key, py / SRC_H);
         return;
@@ -550,7 +560,11 @@ export class Designer extends EventTarget {
     });
     const end = (e) => {
       pts.delete(e.pointerId);
+      const d = this._drag;
       this._drag = null;
+      if (e.type === 'pointerup' && d?.tap && !this._pinch && pts.size === 0) {
+        this.dispatchEvent(new CustomEvent('revise', { detail: d.item }));
+      }
       // Stay in pinch mode until every finger lifts, so the last finger doesn't start a drag.
       if (pts.size === 0) this._pinch = null;
     };
