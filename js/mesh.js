@@ -546,9 +546,10 @@ function buildHookRing(mb, n, res) {
     // Hook knuckle, with a conical pocket at each end for the pins.
     F.latheX([[-half + h.coneH, 0], [-half, h.r], [half, h.r], [half - h.coneH, 0]], yA, zA, nT);
     // Arm from the knuckle into the hole. It sinks into the knuckle only where the knuckle is
-    // solid, keeping g clear of the cone pins at the pockets' mouths.
+    // solid, keeping g clear of the cone pins at the pockets' mouths; the side away from the curl is
+    // cut on a diagonal from the knuckle to the band, to keep the hook's mouth wide.
     const inner0 = half - h.coneH, yArm = -h.rho1 + h.bw / 2;
-    F.polyPrism([[-half, yA + h.r + h.g], [-inner0, yA + h.g], [inner0, yA + h.g], [half, yA + h.r + h.g], [half, yArm], [-half, yArm]], 0, h.H);
+    F.polyPrism([[-half, yA + h.r + h.g], [-inner0, yA + h.g], [inner0, yA + h.g], [half, yA + h.r + h.g], [half, yArm], [0, yArm]], 0, h.H);
     // …turning into a spiral band around the hole's centre.
     const N = Math.max(48, Math.round((h.theta * h.rho1) / step));
     const pairs = [];
