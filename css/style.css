@@ -152,6 +152,8 @@ legend { color: var(--muted); font-size: 12px; }
 .setting input[type="number"] { padding: 4px 6px; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 5px 7px; line-height: 0; }
 .icon-btn.flash { border-color: var(--accent); color: var(--accent); }
+.layers-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+#btnSelectMode.on { background: var(--accent); border-color: var(--accent); color: #04121f; }
 .link-btn.on { background: var(--accent); border-color: var(--accent); color: #04121f; }
 .setting input:disabled { opacity: .45; }
 

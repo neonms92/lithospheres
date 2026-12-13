@@ -117,7 +117,7 @@
         <div class="design-wrap">
           <canvas id="designCanvas"></canvas>
         </div>
-        <p class="hint">The image wraps once around the sphere: the dashed vertical line faces front, the left and right edges meet at the back. The canvas covers only the printed lithophane: its top and bottom edges are where the image meets an opening or the String Light's cap. Grey bands are solid collars. Drag to move, drag the square to resize, drag the round handle to rotate (Shift snaps), mouse wheel to scale, Delete to remove. On a touch screen, pinch a circle or text to resize and twist it, or pinch empty space to zoom the background.</p>
+        <p class="hint">The image wraps once around the sphere: the dashed vertical line faces front, the left and right edges meet at the back. The canvas covers only the printed lithophane: its top and bottom edges are where the image meets an opening or the String Light's cap. Grey bands are solid collars. Drag to move, drag the square to resize, drag the round handle to rotate (Shift snaps), mouse wheel to scale, Delete to remove. Ctrl+Click layers (here or in the list) to select several, Shift+Click in the list for a range, Ctrl+A for all; then drag or change settings for all of them together. On a touch screen, pinch a circle or text to resize and twist it, or pinch empty space to zoom the background. Long-press a layer (or press Select) to select several.</p>
 
         <div id="selectionPanel" class="selection" hidden>
           <h3 id="selTitle">Selected</h3>
@@ -143,7 +143,11 @@
         <div class="layers">
           <div class="layers-head">
             <h3>Layers</h3>
-            <button id="btnArrange" class="small" title="Spread the layers evenly along the equator, left to right in layer order. Until you move a layer yourself, this happens automatically whenever you add one">Arrange Layers</button>
+            <span class="layers-actions">
+              <button id="btnSelectMode" class="small" aria-pressed="false" title="Select several layers: taps add or remove layers. On a touch screen you can also long-press a layer">Select</button>
+              <button id="btnSelectAll" class="small" hidden title="Select every layer (Ctrl+A)">All</button>
+              <button id="btnArrange" class="small" title="Spread the layers evenly along the equator, left to right in layer order. Until you move a layer yourself, this happens automatically whenever you add one">Arrange Layers</button>
+            </span>
           </div>
           <ol id="layerList"></ol>
         </div>
@@ -181,7 +185,7 @@
           </div>
           <div class="grid" id="stringlightFields" hidden>
             <label title="Depth of the spinning hook ring; the neck bore matches it">Hook ring depth <input autocomplete="off" type="number" id="pRingDepth" value="4" min="3" max="12" step="0.5"></label>
-            <label title="Diameter of the hook ring's open hole. The post hangs just outside it, so the whole opening is free for the bulb">Opening Ø <input autocomplete="off" type="number" id="pOpening" value="20" min="8" max="60" step="0.5"></label>
+            <label title="Diameter of the hook ring's open hole. The post sits just inside its edge, joined to the ring by a short bridge">Opening Ø <input autocomplete="off" type="number" id="pOpening" value="20" min="8" max="60" step="0.5"></label>
             <label title="Steepest overhang allowed when printed neck-down, measured from vertical (slicer convention). Sets where the teardrop cap leaves the sphere">Printer Max Overhang (° from vertical) <input autocomplete="off" type="number" id="pOverhang" value="60" min="20" max="80" step="1"></label>
             <label title="Clearance between the spinning ring and the neck">Print-in-place gap <input autocomplete="off" type="number" id="pGap" value="0.4" min="0.15" max="1" step="0.05"></label>
           </div>

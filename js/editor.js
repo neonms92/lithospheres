@@ -29,7 +29,9 @@ export class Designer extends EventTarget {
     this.bands = { ...DEFAULT_BANDS };
     this.layers = defaultLayers(); // procedural scenery layers, drawn over the background
     this.items = [];
-    this.selectedId = null;
+    this.selectedId = null;      // the primary selection: the one with handles and shown in the panel
+    this.selectedIds = new Set(); // every selected item (includes selectedId)
+    this.multiMode = false;       // touch "Select" mode: taps add or remove items instead of replacing
     this.roundOnSphere = true;
     this.guides = { theta0: 0, theta1: Math.PI, collarTop: -1, collarBottom: 10 };
     this.grayscale = false;
@@ -42,23 +44,49 @@ export class Designer extends EventTarget {
 
   // ---------- model helpers ----------
   get selected() { return this.items.find((i) => i.id === this.selectedId) || null; }
+  /** Every selected item, in layer order (bottom first). */
+  get selectedItems() { return this.items.filter((i) => this.selectedIds.has(i.id)); }
+  isSelected(id) { return this.selectedIds.has(id); }
 
+  /** Select just this item (or nothing). */
   select(id) {
-    this.selectedId = id;
+    this.setSelection(id == null ? [] : [id], id);
+  }
+
+  /** Replace the selection. `primary` gets the handles and the panel (defaults to the last id). */
+  setSelection(ids, primary = ids[ids.length - 1]) {
+    this.selectedIds = new Set(ids.filter((id) => this.items.some((i) => i.id === id)));
+    this.selectedId = this.selectedIds.has(primary) ? primary : [...this.selectedIds].pop() ?? null;
     this.redrawDisplay();
     this.dispatchEvent(new Event('selection'));
+  }
+
+  /** Add an item to the selection, or take it out if it's already in. */
+  toggleSelect(id) {
+    const ids = [...this.selectedIds];
+    if (this.selectedIds.has(id)) this.setSelection(ids.filter((x) => x !== id), this.selectedId === id ? undefined : this.selectedId);
+    else this.setSelection([...ids, id], id);
+  }
+
+  selectAll() { this.setSelection(this.items.map((i) => i.id), this.selectedId ?? undefined); }
+
+  setMultiMode(on) {
+    this.multiMode = !!on;
+    this.dispatchEvent(new Event('multimode'));
   }
 
   addItem(item) {
     this.items.push(item);
     this.selectedId = item.id;
+    this.selectedIds = new Set([item.id]);
     this.changed();
     this.dispatchEvent(new Event('selection'));
   }
 
   removeItem(id) {
     this.items = this.items.filter((i) => i.id !== id);
-    if (this.selectedId === id) this.selectedId = null;
+    this.selectedIds.delete(id);
+    if (this.selectedId === id) this.selectedId = [...this.selectedIds].pop() ?? null;
     this.changed();
     this.dispatchEvent(new Event('selection'));
   }
@@ -350,8 +378,23 @@ export class Designer extends EventTarget {
       }
     }
 
-    // Selection outline + handles.
-    const it = this.selected;
+    // Selection outlines; handles only when a single item is selected.
+    for (const other of this.selectedItems) {
+      if (other.id === this.selectedId && this.selectedIds.size === 1) continue;
+      const [hw, hh] = this.halfSize(other);
+      const corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => this.toSource(other, x, y));
+      ctx.strokeStyle = '#00aaff';
+      ctx.lineWidth = (other.id === this.selectedId ? 3 : 2) / k;
+      ctx.setLineDash(other.id === this.selectedId ? [] : [10 / k, 6 / k]);
+      for (const shift of [0, -SRC_W, SRC_W]) {
+        ctx.beginPath();
+        corners.forEach(([x, y], i) => (i ? ctx.lineTo(x + shift, y) : ctx.moveTo(x + shift, y)));
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+    const it = this.selectedIds.size === 1 ? this.selected : null;
     if (it) {
       const [hw, hh] = this.halfSize(it);
       const corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => this.toSource(it, x, y));
@@ -383,7 +426,7 @@ export class Designer extends EventTarget {
   }
 
   _handleAt(px, py, touch = false) {
-    const it = this.selected;
+    const it = this.selectedIds.size === 1 ? this.selected : null;
     if (!it) return null;
     const k = this.display.getBoundingClientRect().width / SRC_W; // source px → css px
     const tol = (touch ? HANDLE * 2 : HANDLE) / k; // fingers need a bigger target
@@ -435,7 +478,7 @@ export class Designer extends EventTarget {
     this._drag = null;
     const g = this._gesture(a, b);
     if (it) {
-      if (it.id !== this.selectedId) this.select(it.id);
+      if (!this.selectedIds.has(it.id)) this.select(it.id);
       this._pinch = { kind: 'item', item: it, g, size: it.size, rot: it.rotation || 0, x: it.x, y: it.y };
     } else if (this.bg.image) {
       this._pinch = { kind: 'bg', last: g };
@@ -491,8 +534,9 @@ export class Designer extends EventTarget {
         return;
       }
       const it = handle ? this.selected : this.hitTest(px, py);
+      const additive = e.ctrlKey || e.metaKey || this.multiMode;
       if (!it) {
-        this.select(null);
+        if (!additive) this.select(null);
         if (this.bg.image) {
           // Dragging empty space shifts the background image.
           c.setPointerCapture(e.pointerId);
@@ -501,16 +545,35 @@ export class Designer extends EventTarget {
         }
         return;
       }
-      const wasSelected = it.id === this.selectedId;
-      if (!wasSelected) this.select(it.id);
+      const wasSelected = this.selectedIds.has(it.id);
+      const wasOnly = wasSelected && this.selectedIds.size === 1;
+      // Ctrl/Cmd-click (or Select mode) adds an item; on an item already selected, a tap (no drag) removes it.
+      if (!wasSelected) { if (additive) this.toggleSelect(it.id); else this.select(it.id); }
       c.setPointerCapture(e.pointerId);
       const [lx, ly] = this.toLocal(it, px, py);
       this._drag = {
         mode: handle || 'move', item: it, startX: px, startY: py, ox: it.x, oy: it.y,
         startSize: it.size, startDist: Math.max(Math.hypot(lx, ly), 1),
-        // A tap (no drag) on an already-selected item asks to revise it.
-        tap: wasSelected && !handle, cx0: e.clientX, cy0: e.clientY,
+        // Every selected item moves together.
+        group: handle ? null : this.selectedItems.map((g) => [g, g.x, g.y]),
+        // A tap (no drag) on the only selected item asks to revise it; on one of several selected
+        // items it narrows the selection to that item (or, when adding, takes it out).
+        tap: wasSelected && !handle ? (additive ? 'toggle' : wasOnly ? 'revise' : 'single') : null,
+        cx0: e.clientX, cy0: e.clientY,
       };
+      // Touch: holding a finger still on an item for a moment enters Select mode with it selected.
+      clearTimeout(this._longPress);
+      if (e.pointerType !== 'mouse' && !handle && !this.multiMode) {
+        const d = this._drag;
+        this._longPress = setTimeout(() => {
+          if (this._drag !== d || this._pinch || d.moved) return;
+          this._drag = null;
+          this.setMultiMode(true);
+          if (!this.selectedIds.has(it.id)) this.toggleSelect(it.id);
+          else this.setSelection([...this.selectedIds], it.id);
+          navigator.vibrate?.(20);
+        }, 500);
+      }
     });
     c.addEventListener('pointermove', (e) => {
       if (pts.has(e.pointerId)) pts.set(e.pointerId, e);
@@ -526,7 +589,8 @@ export class Designer extends EventTarget {
         c.style.cursor = h === 'scale' ? 'nwse-resize' : h === 'rotate' ? 'grab' : this.hitTest(px, py) ? 'move' : this.bg.image ? 'grab' : 'default';
         return;
       }
-      if (d.tap && Math.hypot(e.clientX - d.cx0, e.clientY - d.cy0) > 6) d.tap = false;
+      if (!d.moved && Math.hypot(e.clientX - d.cx0, e.clientY - d.cy0) > 6) { d.moved = true; d.tap = null; clearTimeout(this._longPress); }
+      if (d.mode === 'move' && !d.moved) return;
       if (d.mode === 'band') {
         this.setBand(d.key, py / SRC_H);
         return;
@@ -540,10 +604,10 @@ export class Designer extends EventTarget {
       }
       const it = d.item;
       if (d.mode === 'move') {
-        let x = d.ox + (px - d.startX);
-        x = ((x % SRC_W) + SRC_W) % SRC_W;
-        it.x = x;
-        it.y = Math.min(Math.max(d.oy + (py - d.startY), 0), SRC_H);
+        for (const [g, gx, gy] of d.group || [[it, d.ox, d.oy]]) {
+          g.x = (((gx + px - d.startX) % SRC_W) + SRC_W) % SRC_W;
+          g.y = Math.min(Math.max(gy + (py - d.startY), 0), SRC_H);
+        }
       } else if (d.mode === 'scale') {
         const [lx, ly] = this.toLocal(it, px, py);
         const ratio = Math.hypot(lx, ly) / d.startDist;
@@ -562,8 +626,11 @@ export class Designer extends EventTarget {
       pts.delete(e.pointerId);
       const d = this._drag;
       this._drag = null;
+      clearTimeout(this._longPress);
       if (e.type === 'pointerup' && d?.tap && !this._pinch && pts.size === 0) {
-        this.dispatchEvent(new CustomEvent('revise', { detail: d.item }));
+        if (d.tap === 'revise') this.dispatchEvent(new CustomEvent('revise', { detail: d.item }));
+        else if (d.tap === 'toggle') this.toggleSelect(d.item.id);
+        else this.select(d.item.id);
       }
       // Stay in pinch mode until every finger lifts, so the last finger doesn't start a drag.
       if (pts.size === 0) this._pinch = null;
@@ -571,9 +638,9 @@ export class Designer extends EventTarget {
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
     c.addEventListener('wheel', (e) => {
-      const it = this.selected;
       const [px, py] = this._toSourcePoint(e);
-      if (!it || this.hitTest(px, py) !== it) {
+      const hit = this.hitTest(px, py);
+      if (!hit || !this.selectedIds.has(hit.id)) {
         // Scrolling over empty space zooms the background image around the pointer.
         if (this.bg.image && !this.hitTest(px, py)) {
           e.preventDefault();
@@ -582,7 +649,8 @@ export class Designer extends EventTarget {
         return;
       }
       e.preventDefault();
-      it.size = Math.max(8, Math.min(it.size * Math.exp(-e.deltaY * 0.001), SRC_H * 2));
+      // Scrolling over a selected item resizes every selected item.
+      for (const it of this.selectedItems) it.size = Math.max(8, Math.min(it.size * Math.exp(-e.deltaY * 0.001), SRC_H * 2));
       this.changed();
       this.dispatchEvent(new Event('itemedit'));
     }, { passive: false });
