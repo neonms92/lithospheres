@@ -827,6 +827,11 @@ function fileBase() {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
   return slug || 'lithosphere';
 }
+/** Local date and time for file names: YYYYMMDD-HHMMSS. */
+function stamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
 /** Browser tab title: "Name - Lithospheres", or just "Lithospheres" without a name. */
 function syncTitle() {
   const name = $('projectName').value.trim();
@@ -866,7 +871,7 @@ $('btnExportStl').addEventListener('click', async () => {
     busy(`Writing STL (${mesh.triangleCount.toLocaleString()} triangles)…`);
     await nextFrame();
     const stl = meshToBinarySTL(mesh);
-    download(new Blob([stl], { type: 'model/stl' }), `${fileBase()}-${p.model}-${Math.round(p.diameter)}mm.stl`);
+    download(new Blob([stl], { type: 'model/stl' }), `${fileBase()}-${p.model}-${Math.round(p.diameter)}mm-${stamp()}.stl`);
     const mb = (stl.byteLength / 1e6).toFixed(1);
     alertMsg(`STL exported: ${mesh.triangleCount.toLocaleString()} triangles, ${mb} MB, built in ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
   } catch (err) {
@@ -967,7 +972,7 @@ async function deserialise(data) {
 }
 
 $('btnSaveProject').addEventListener('click', () => {
-  download(new Blob([JSON.stringify(serialise())], { type: 'application/json' }), `${fileBase()}.json`);
+  download(new Blob([JSON.stringify(serialise())], { type: 'application/json' }), `${fileBase()}-${stamp()}.json`);
   unsaved = false;
   writeAutosave();
 });
@@ -989,7 +994,7 @@ $('projectFile').addEventListener('change', async (e) => {
     restoring = true;
     await deserialise(JSON.parse(await f.text()));
     // Older files have no name: take it from the file name.
-    if (!$('projectName').value) $('projectName').value = f.name.replace(/\.json$/i, '');
+    if (!$('projectName').value) $('projectName').value = f.name.replace(/\.json$/i, '').replace(/-\d{8}-\d{6}$/, '');
     syncTitle();
     restoring = false;
     unsaved = false;
