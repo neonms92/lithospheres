@@ -800,7 +800,12 @@ function fileBase() {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
   return slug || 'lithosphere';
 }
-$('projectName').addEventListener('input', () => markDirty());
+/** Browser tab title: "Name - Lithospheres", or just "Lithospheres" without a name. */
+function syncTitle() {
+  const name = $('projectName').value.trim();
+  document.title = name ? `${name} - Lithospheres` : 'Lithospheres';
+}
+$('projectName').addEventListener('input', () => { syncTitle(); markDirty(); });
 
 function download(blob, name) {
   const a = document.createElement('a');
@@ -875,6 +880,7 @@ async function deserialise(data) {
     library.push({ ...l, img: await loadImage(l.src) });
   }
   $('projectName').value = typeof data.name === 'string' ? data.name : '';
+  syncTitle();
   writeParams(data.params || {});
   designer.roundOnSphere = data.roundOnSphere !== false;
   $('roundOnSphere').checked = designer.roundOnSphere;
@@ -949,6 +955,7 @@ $('projectFile').addEventListener('change', async (e) => {
     await deserialise(JSON.parse(await f.text()));
     // Older files have no name: take it from the file name.
     if (!$('projectName').value) $('projectName').value = f.name.replace(/\.json$/i, '');
+    syncTitle();
     restoring = false;
     unsaved = false;
     writeAutosave();
