@@ -19,7 +19,7 @@ let library = [];
 // ---------------------------------------------------------------- parameters
 const paramIds = {
   model: 'pModel', tealightDiameter: 'pTealightDia', tealightClearance: 'pTealightClear',
-  bulbHole: 'pBulbHole', slotSpacing: 'pSlotSpacing', ringDepth: 'pRingDepth', wireSlot: 'pWireSlot', overhang: 'pOverhang', gap: 'pGap',
+  ringDepth: 'pRingDepth', wireSlot: 'pWireSlot', overhang: 'pOverhang', gap: 'pGap',
   diameter: 'pDiameter', tMin: 'pTMin', tMax: 'pTMax', topOpening: 'pTop',
   collar: 'pCollar', reliefSide: 'pRelief', gamma: 'pGamma', resolution: 'pResolution',
   lightColor: 'pLightColor', exposure: 'pExposure', attenuation: 'pAttenuation',
@@ -79,8 +79,8 @@ function applyParams() {
       ? ` (the cap starts at ${n.overhangDeg.toFixed(0)}° because the neck needs the room)` : '';
     $('modelInfo').textContent = `Neck opening Ø ${(2 * n.rTop).toFixed(1)} mm, hook ring Ø ${(2 * n.rOut).toFixed(1)} mm, total height ${height(n.height)} mm, `
       + `max overhang ${n.overhangDeg.toFixed(0)}°${capped}. Prints neck-down with the hook ring captured inside. `
-      + 'Drop the bulb through the ring with its wires in the two straight slots, then turn the ring a quarter turn to lock them in the arcs.'
-      + (n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter, or shrink the bulb hole, slot spacing or slot width.');
+      + 'Pass the light string\'s wire through the gap and around the post; the flared tip keeps it from slipping off.'
+      + (n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter or shrink the wire gap.');
   }
   scheduleModelRefresh();
   const warn = [];
