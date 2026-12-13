@@ -318,28 +318,26 @@ export function cupHookLayout(rIn, H, g) {
   const dEnd = Math.hypot(Lm / 2 + ct, ra - r);  // nearest point of a ring-side knuckle to the centre
   const rho1 = Math.min(rIn, dEnd) - bw / 2 - cg; // the curl starts round at this radius, out by the ring…
   const s1 = 0.4 * Math.PI;            // …stays round for most of a quarter turn…
-  const sIn = 0.6, dIn = 0.45;          // (just off the hinge it starts dIn further in; see rhoAt)
-  // …eases in to this radius by the half turn, opposite the hinge, clearing the other hook's arm
-  // (with a little extra for the arm's swing)…
-  const rhoTop = rho1 - dIn - step - 0.2;
+  const rhoTop = rho1 - step;           // …eases in to this radius by the half turn, opposite the hinge…
   const theta = 250 * Math.PI / 180;    // …and runs round at it to the tip
   const rhoTip = rhoTop;
   // Centreline radius at s radians along the curl.
-  // Just off the hinge it starts a little further in, so it clears the notch's corners as it swings.
+  // The ease-in starts gently, then settles onto the inner arc slowly enough that the band never
+  // bends the wrong way (no bump where it meets the arc).
+  const L = Math.PI - s1, m = (2 * (rho1 - rhoTop)) / L;
+  const w1 = Math.min(L - 0.2, Math.max(0.2, L - (1.2 * m) / rhoTop));
   const rhoAt = (s) => {
-    if (s < sIn) { const t = s / sIn; return rho1 - dIn * (1 - t * t * (3 - 2 * t)); }
     if (s <= s1) return rho1;
     if (s >= Math.PI) return rhoTop;
-    // Ease in quickly, then ease out over the rest, gently enough that the band never bends the
-    // wrong way (no bump where it settles onto the inner arc).
-    const L = Math.PI - s1, w1 = 0.4, m = (2 * (rho1 - rhoTop)) / L;
     if (s < s1 + w1) return rho1 - (m * (s - s1) ** 2) / (2 * w1);
     return rhoTop + (m * (Math.PI - s) ** 2) / (2 * (L - w1));
   };
   // The ring's flat must reach past the notch and the ring-side knuckles.
   const rNeed = Math.max(Math.hypot(W, ra + back), Math.hypot(Lm / 2 + ct + e, ra + r)) + 1.2;
-  const fits = rhoTop - bw / 2 >= 1.5;   // room for the wire inside the curl
-  return { r, coneH, ct, Lm, e, ra, W, back, bw, cg, rho1, theta, rhoTip, rhoTop, rhoAt, rNeed, fits, g, H };
+  const hingeHalf = Lm / 2 + ct + e;   // the whole hinge's half-length; the ring is cut back to the
+                                      // axis along it, so the curl clears it as it swings
+  const fits = rhoTop - bw / 2 >= 2;     // room for the wire inside the curl
+  return { r, coneH, ct, Lm, e, ra, W, back, hingeHalf, bw, cg, rho1, theta, rhoTip, rhoTop, rhoAt, rNeed, fits, g, H };
 }
 
 /** Closed solids in the print frame (x, y on the bed, z up), mapped into the model by `P`. */
@@ -524,21 +522,25 @@ function buildHookRing(mb, n, res) {
   const reach = h.ra + h.back;
   const rayOut = (c, sn) => {
     let t = n.rIn;
-    for (const side of [-1, 1]) {           // notch rectangles |x| <= W, y from 0 to side·reach
+    for (const side of [-1, 1]) {           // notch rectangles, y from 0 to side·reach…
       if (sn * side <= 0) continue;
-      const tx = Math.abs(c) < 1e-12 ? Infinity : h.W / Math.abs(c);
-      t = Math.max(t, Math.min(tx, reach / Math.abs(sn)));
+      for (const [hw, depth] of [[h.W, reach], [h.hingeHalf, h.ra]]) { // …deep round the knuckle, to the axis along the hinge
+        const tx = Math.abs(c) < 1e-12 ? Infinity : hw / Math.abs(c);
+        t = Math.max(t, Math.min(tx, depth / Math.abs(sn)));
+      }
     }
     return t;
   };
   const angles = [];
   const Kin = Math.max(96, Math.round((2 * Math.PI * n.rIn) / (step * 0.6)));
   for (let k = 0; k < Kin; k++) angles.push(-Math.PI + (2 * Math.PI * k) / Kin);
-  const yw = Math.sqrt(Math.max(n.rIn * n.rIn - h.W * h.W, 0));
-  for (const sy of [-1, 1]) for (const sx of [-1, 1]) {
-    angles.push(Math.atan2(sy * reach, sx * h.W), Math.atan2(sy * yw, sx * h.W));
-    // extra points along the notch's side walls
-    for (let q = 1; q < 6; q++) angles.push(Math.atan2(sy * (yw + ((reach - yw) * q) / 6), sx * h.W));
+  for (const [hw, depth] of [[h.W, reach], [h.hingeHalf, h.ra]]) {
+    const yw = Math.sqrt(Math.max(n.rIn * n.rIn - hw * hw, 0));
+    for (const sy of [-1, 1]) for (const sx of [-1, 1]) {
+      angles.push(Math.atan2(sy * depth, sx * hw), Math.atan2(sy * yw, sx * hw), Math.atan2(sy * h.ra, sx * hw));
+      // extra points along the notch's side walls
+      for (let q = 1; q < 6; q++) angles.push(Math.atan2(sy * (yw + ((depth - yw) * q) / 6), sx * hw));
+    }
   }
   angles.sort((a, b) => a - b);
   const inner = [];
