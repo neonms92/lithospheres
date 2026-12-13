@@ -42,8 +42,8 @@ function flatOpening(dia, R, Ri) {
 /** Dimensions of the String Light neck and hook ring. All radii in mm, use orientation (neck up). */
 export function stringLightParts(p, R, Ri) {
   const g = Math.max(0.15, p.gap ?? 0.4);                 // print-in-place clearance
-  const rIn = Math.max(2, (p.bulbHole ?? 12) / 2);          // hole the bulb/socket hangs through
-  const slotW = Math.max(0.8, p.wireSlot ?? 4);             // L-shaped wire slot width
+  const rIn = Math.max(2, (p.bulbHole ?? 24) / 2);          // hole the bulb/socket hangs through
+  const slotW = Math.max(0.8, p.wireSlot ?? 8);             // L-shaped wire slot width
   const arcIn = rIn + Math.max(1, p.slotSpacing ?? 4);      // arc leg of the L, this far from the bulb hole
   const arcOut = arcIn + slotW;
   const rA = arcOut + 1.5;                                  // flat top of the ring ends here…

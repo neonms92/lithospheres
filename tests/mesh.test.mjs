@@ -45,6 +45,7 @@ const results = [
   check('string light ornament', ornament, pattern),
   check('string light, print orientation', ornament, pattern, { forPrint: true }),
   check('string light, relief outside, 45° overhang', { ...ornament, reliefSide: 'outside', overhang: 45 }, pattern),
+  check('string light, new defaults (24 mm hole, 8 mm slots) on 80 mm', { ...ornament, diameter: 80, bulbHole: 24, wireSlot: 8 }, pattern),
   check('string light, C9-size bulb hole', { ...ornament, diameter: 120, bulbHole: 32, wireSlot: 6 }, pattern),
   check('string light, small sphere (cap follows neck)', { ...ornament, diameter: 50 }, pattern),
 ];
