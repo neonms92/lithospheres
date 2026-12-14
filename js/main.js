@@ -1195,3 +1195,19 @@ let freshSnapshot = null;
 
 // Handy for debugging from the browser console.
 window.lithospheres = { designer, preview, readParams };
+
+// ---------------------------------------------------------------- one-column sections
+// In the one-column (narrow) layout every section folds behind its header; only
+// Images, Lithophane source and Backlit preview start open. Wider layouts ignore it.
+const oneColumn = matchMedia('(max-width: 800px)');
+for (const box of document.querySelectorAll('.collapsible')) {
+  const toggle = box.querySelector('.collapse-toggle');
+  const sync = () => toggle.setAttribute('aria-expanded', String(!box.classList.contains('collapsed')));
+  box.classList.toggle('collapsed', box.dataset.collapse === 'closed');
+  toggle.tabIndex = 0;
+  toggle.setAttribute('role', 'button');
+  const flip = () => { if (!oneColumn.matches) return; box.classList.toggle('collapsed'); sync(); };
+  toggle.addEventListener('click', flip);
+  toggle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+  sync();
+}

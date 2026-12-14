@@ -38,8 +38,8 @@
   <main class="layout">
     <!-- Left: tools -->
     <aside class="panel tools">
-      <section>
-        <h2>Images</h2>
+      <section class="collapsible" data-collapse="open">
+        <h2 class="collapse-head collapse-toggle">Images</h2>
         <label class="file-btn">
           <input autocomplete="off" type="file" id="imageUpload" accept="image/*" multiple hidden>
           <span id="uploadLabel">Upload Images (or Paste anywhere)…</span>
@@ -48,8 +48,8 @@
         <div id="library" class="library"></div>
       </section>
 
-      <section>
-        <h2>Background</h2>
+      <section class="collapsible" data-collapse="closed">
+        <h2 class="collapse-head collapse-toggle">Background</h2>
         <div class="row">
           <div class="field" title="Background gray level: 0 is black (thickest), 255 is white (thinnest)">Gray (0–255) <span id="bgGrayField"></span></div>
           <label>Fit
@@ -73,14 +73,14 @@
         </div>
       </section>
 
-      <section>
-        <h2>Scenery layers</h2>
+      <section class="collapsible" data-collapse="closed">
+        <h2 class="collapse-head collapse-toggle">Scenery layers</h2>
         <p class="hint">Sample backgrounds that loop seamlessly around the sphere. Mix and match; they sit over the background and under your circles and text.</p>
         <div id="sceneryLayers"></div>
       </section>
 
-      <section>
-        <h2>Text</h2>
+      <section class="collapsible" data-collapse="closed">
+        <h2 class="collapse-head collapse-toggle">Text</h2>
         <textarea autocomplete="off" id="textInput" rows="2" placeholder="Type your text">Happy Birthday</textarea>
         <label>Google font
           <select autocomplete="off" id="fontSelect"></select>
@@ -108,9 +108,9 @@
 
     <!-- Centre: design + preview -->
     <section class="workspace">
-      <div class="pane design-pane">
-        <div class="pane-head">
-          <h2>Lithophane source</h2>
+      <div class="pane design-pane collapsible" data-collapse="open">
+        <div class="pane-head collapse-head">
+          <h2 class="collapse-toggle">Lithophane source</h2>
           <div class="row tight">
             <label class="check" title="Stretch items horizontally by latitude so they look round on the sphere"><input autocomplete="off" type="checkbox" id="roundOnSphere" checked> Keep shapes round-ish on sphere</label>
             <label class="check" title="Show what the printer sees"><input autocomplete="off" type="checkbox" id="grayscale"> Grayscale</label>
@@ -142,9 +142,9 @@
           </div>
         </div>
 
-        <div class="layers">
-          <div class="layers-head">
-            <h3>Layers</h3>
+        <div class="layers collapsible" data-collapse="closed">
+          <div class="layers-head collapse-head">
+            <h3 class="collapse-toggle">Layers</h3>
             <span class="layers-actions">
               <button id="btnSelectMode" class="small" aria-pressed="false" title="Select several layers: taps add or remove layers. On a touch screen you can also long-press a layer">Select</button>
               <button id="btnSelectAll" class="small" hidden title="Select every layer (Ctrl+A)">All</button>
@@ -155,9 +155,9 @@
         </div>
       </div>
 
-      <div class="pane preview-pane">
-        <div class="pane-head">
-          <h2>Backlit preview</h2>
+      <div class="pane preview-pane collapsible" data-collapse="open">
+        <div class="pane-head collapse-head">
+          <h2 class="collapse-toggle">Backlit preview</h2>
           <div class="row tight">
             <select autocomplete="off" id="viewMode" title="Preview view">
               <option value="backlit">Backlit</option>
@@ -177,7 +177,8 @@
         <div id="preview3d" class="preview3d"></div>
 
         <div class="params">
-          <h3>Model</h3>
+          <div class="collapsible" data-collapse="closed">
+          <h3 class="collapse-head collapse-toggle">Model</h3>
           <label>Preset
             <select autocomplete="off" id="pModel">
               <option value="tealight">Tealight</option>
@@ -197,8 +198,10 @@
             <label title="Clearance between the spinning ring and the neck">Print-in-place gap <input autocomplete="off" type="number" id="pGap" value="0.6" min="0.15" max="1" step="0.05"></label>
           </div>
           <p id="modelInfo" class="hint"></p>
+          </div>
 
-          <h3>Print parameters <span class="hint">(mm)</span></h3>
+          <div class="collapsible" data-collapse="closed">
+          <h3 class="collapse-head collapse-toggle">Print parameters <span class="hint">(mm)</span></h3>
           <div class="grid">
             <label>Sphere diameter <input autocomplete="off" type="number" id="pDiameter" value="80" min="30" max="400" step="1"></label>
             <label>Min thickness <input autocomplete="off" type="number" id="pTMin" value="0.8" min="0.2" max="10" step="0.1"></label>
@@ -223,6 +226,7 @@
             </label>
           </div>
           <p id="stlStatus" class="hint"></p>
+          </div>
         </div>
       </div>
     </section>
