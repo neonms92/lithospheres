@@ -174,21 +174,26 @@ function range(seed, peaks, W, baseY, amp) {
  * Draw the enabled layers onto ctx (canvas W×H). Layers are opaque and drawn back to front
  * (stars, mountains, forest, snow), so nearer scenery hides what's behind it.
  * @param stretchAt  y -> horizontal stretch that keeps shapes round on the sphere
+ * @param place      optional (x, y, reach, rot, draw) that lays one star or snowflake on the canvas:
+ *                   draw(ctx) paints it unrotated around (0, 0) within `reach` px. Without it, shapes
+ *                   are stretched sideways by stretchAt(y).
  */
-export function drawScenery(ctx, layers, W, H, stretchAt) {
+export function drawScenery(ctx, layers, W, H, stretchAt, place) {
   if (!layers) return;
   const L = layers;
+  place ||= (x, y, reach, rot, draw) => {
+    const sx = stretchAt(y);
+    wrapped(ctx, W, x, reach * sx, (cx) => {
+      ctx.save(); ctx.translate(cx, y); ctx.scale(sx, 1); ctx.rotate(rot); draw(ctx); ctx.restore();
+    });
+  };
 
   if (L.stars?.on) {
     const s = L.stars;
     const r = rng(s.seed);
     for (const { x, y } of scatter(r, s.amount, W, H * 0.05, H * 0.8)) {
       const rad = s.size * (0.45 + 0.55 * Math.pow(r(), 1.6));
-      const sx = stretchAt(y);
-      wrapped(ctx, W, x, rad * sx, (cx) => {
-        ctx.save(); ctx.translate(cx, y); ctx.scale(sx, 1);
-        ctx.fillStyle = s.color; starburst(ctx, rad); ctx.restore();
-      });
+      place(x, y, rad, 0, (c) => { c.fillStyle = s.color; starburst(c, rad); });
     }
   }
 
@@ -285,15 +290,10 @@ export function drawScenery(ctx, layers, W, H, stretchAt) {
   if (L.snow?.on) {
     const s = L.snow;
     const r = rng(s.seed);
-    ctx.fillStyle = s.color;
-    ctx.strokeStyle = s.color;
     for (const { x, y } of scatter(r, s.amount, W, H * 0.04, H * 0.85)) {
       const rad = s.size * (0.6 + 0.4 * r()) * 1.8; // 3× the original size
       const rot = r() * Math.PI;
-      const sx = stretchAt(y);
-      wrapped(ctx, W, x, rad * sx, (cx) => {
-        ctx.save(); ctx.translate(cx, y); ctx.scale(sx, 1); ctx.rotate(rot); snowflake(ctx, rad); ctx.restore();
-      });
+      place(x, y, rad, rot, (c) => { c.fillStyle = s.color; c.strokeStyle = s.color; snowflake(c, rad); });
     }
   }
 }

@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check mesh generator
-        run: node tests/mesh.test.mjs
+        run: node tests/mesh.test.mjs && node tests/spherewarp.test.mjs
       - uses: actions/configure-pages@v5
       - name: Collect site files
         run: |

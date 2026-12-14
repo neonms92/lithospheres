@@ -1,5 +1,6 @@
 // The 2D design ("lithophane source") editor.
 import { drawScenery, defaultLayers } from './scenery.js';
+import { frameAt, planeToCanvas, canvasToPlane, warpRaster } from './spherewarp.js';
 // The source is an equirectangular image (2:1) that wraps once around the sphere.
 
 export const SRC_W = 2048;
@@ -146,11 +147,25 @@ export class Designer extends EventTarget {
     return { w: Math.max(w, item.size * 0.5) + pad * 2, h: lh * lines.length + pad * 2, lines, lh };
   }
 
+  /** Offset of a source point from an item's centre in the item's own px, before rotation. */
+  _offset(item, px, py) {
+    if (this.roundOnSphere) return canvasToPlane(frameAt(SRC_W, SRC_H, item.x, item.y), px, py);
+    let dx = px - item.x;
+    if (dx > SRC_W / 2) dx -= SRC_W; else if (dx < -SRC_W / 2) dx += SRC_W;
+    return [dx, py - item.y];
+  }
+
   /** Convert a source-space point into an item's local (unrotated, unstretched) coordinates. */
   toLocal(item, px, py) {
+    if (this.roundOnSphere) {
+      // The item lies flat on the sphere at its centre (see spherewarp.js).
+      const [dx, dy] = this._offset(item, px, py);
+      const a = (-item.rotation * Math.PI) / 180;
+      return [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)];
+    }
     let best = null;
     for (const shift of [0, -SRC_W, SRC_W]) {
-      const dx = (px + shift - item.x) / this.stretchAt(item.y);
+      const dx = px + shift - item.x;
       const dy = py - item.y;
       const a = (-item.rotation * Math.PI) / 180;
       const lx = dx * Math.cos(a) - dy * Math.sin(a);
@@ -161,11 +176,48 @@ export class Designer extends EventTarget {
   }
 
   /** Local item coordinates → source coordinates. */
-  toSource(item, lx, ly) {
+  toSource(item, lx, ly, nearX) {
     const a = (item.rotation * Math.PI) / 180;
     const x = lx * Math.cos(a) - ly * Math.sin(a);
     const y = lx * Math.sin(a) + ly * Math.cos(a);
-    return [item.x + x * this.stretchAt(item.y), item.y + y];
+    if (this.roundOnSphere) return planeToCanvas(frameAt(SRC_W, SRC_H, item.x, item.y), x, y, nearX);
+    return [item.x + x, item.y + y];
+  }
+
+  /** An item's box outline in source px, edges subdivided so it follows the sphere warp. */
+  _outline(item) {
+    const [hw, hh] = this.halfSize(item);
+    const N = this.roundOnSphere ? 16 : 1;
+    const pts = [];
+    const corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+    for (let c = 0; c < 4; c++) {
+      const [x0, y0] = corners[c], [x1, y1] = corners[(c + 1) % 4];
+      for (let i = 0; i < N; i++) {
+        // Unwrap each point next to the previous one so the outline stays continuous.
+        pts.push(this.toSource(item, x0 + ((x1 - x0) * i) / N, y0 + ((y1 - y0) * i) / N, pts.length ? pts[pts.length - 1][0] : item.x));
+      }
+    }
+    return pts;
+  }
+
+  /** The item drawn flat and unrotated at 1 source px per px, cached until it changes. */
+  _flatRaster(it) {
+    const [hw, hh] = this.halfSize(it);
+    const w = Math.max(1, Math.ceil(hw * 2)), h = Math.max(1, Math.ceil(hh * 2));
+    const key = it.type === 'circle'
+      ? `c|${w}|${h}`
+      : `t|${w}|${h}|${this._font(it)}|${it.text}|${it.align}|${it.lineHeight}|${it.color}|${it.stroke}|${it.strokeColor}`;
+    const c = this._rasters?.get(it);
+    if (c && c.key === key && c.src === it.canvas) return c.data;
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.translate(w / 2, h / 2);
+    if (it.type === 'circle') ctx.drawImage(it.canvas, -hw, -hh, hw * 2, hh * 2);
+    else this._drawText(ctx, it);
+    const data = ctx.getImageData(0, 0, w, h);
+    (this._rasters ||= new WeakMap()).set(it, { key, src: it.canvas, data });
+    return data;
   }
 
   hitTest(px, py) {
@@ -222,9 +274,31 @@ export class Designer extends EventTarget {
       }
       ctx.drawImage(this._bgLayer, 0, 0);
     }
-    drawScenery(ctx, this.layers, SRC_W, SRC_H, (y) => this.stretchAt(y));
+    ctx.drawImage(this._sceneryLayer(), 0, 0);
     for (const it of this.items) if (!it.hidden) this._drawItem(ctx, it);
     ctx.restore();
+  }
+
+  /** The scenery layers on a transparent canvas, redrawn only when their settings change. */
+  _sceneryLayer() {
+    const key = JSON.stringify([this.layers, this.roundOnSphere]);
+    if (this._scenery?.key === key) return this._scenery.canvas;
+    const canvas = this._scenery?.canvas || document.createElement('canvas');
+    canvas.width = SRC_W; canvas.height = SRC_H; // also clears it
+    const ctx = canvas.getContext('2d');
+    // Stars and snowflakes lie flat on the sphere like items do (see spherewarp.js).
+    const place = this.roundOnSphere ? (x, y, reach, rot, draw) => {
+      const n = Math.max(1, Math.ceil(reach * 2) + 2);
+      const fc = document.createElement('canvas');
+      fc.width = fc.height = n;
+      const fctx = fc.getContext('2d', { willReadFrequently: true });
+      fctx.translate(n / 2, n / 2);
+      draw(fctx);
+      this._blitWarped(ctx, fctx.getImageData(0, 0, n, n), x, y, (rot * 180) / Math.PI, 1);
+    } : null;
+    drawScenery(ctx, this.layers, SRC_W, SRC_H, (y) => this.stretchAt(y), place);
+    this._scenery = { key, canvas };
+    return canvas;
   }
 
   /** Where the background image is drawn (source px), after fit, zoom and shift. */
@@ -255,8 +329,9 @@ export class Designer extends EventTarget {
   }
 
   _drawItem(ctx, it) {
+    if (this.roundOnSphere) { this._drawItemOnSphere(ctx, it); return; }
     const [hw, hh] = this.halfSize(it);
-    const sx = this.stretchAt(it.y);
+    const sx = 1;
     // Draw up to three copies so items crossing the left/right edge wrap around the seam.
     const reach = Math.hypot(...this.halfSize(it)) * sx;
     for (const shift of [0, -SRC_W, SRC_W]) {
@@ -274,6 +349,27 @@ export class Designer extends EventTarget {
       }
       ctx.restore();
     }
+  }
+
+  /** Warp the flat item onto the equirectangular canvas so it looks undistorted on the sphere. */
+  _drawItemOnSphere(ctx, it) {
+    this._blitWarped(ctx, this._flatRaster(it), it.x, it.y, it.rotation || 0, it.opacity ?? 1);
+  }
+
+  /** Lay a flat raster (centred on its middle) on the sphere at source point (cx, cy). */
+  _blitWarped(ctx, flat, cx, cy, rotDeg, alpha) {
+    const { image, x, y } = warpRaster(frameAt(SRC_W, SRC_H, cx, cy), flat, rotDeg);
+    if (!this._warpCanvas) this._warpCanvas = document.createElement('canvas');
+    const wc = this._warpCanvas;
+    wc.width = image.width; wc.height = image.height;
+    wc.getContext('2d').putImageData(image, 0, 0);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    for (const shift of [0, -SRC_W, SRC_W]) {
+      if (x + shift + image.width < 0 || x + shift > SRC_W) continue;
+      ctx.drawImage(wc, x + shift, y);
+    }
+    ctx.restore();
   }
 
   _drawText(ctx, it) {
@@ -388,8 +484,7 @@ export class Designer extends EventTarget {
     for (const other of this.selectedItems) {
       if (other.hidden) continue;
       if (other.id === this.selectedId && this.selectedIds.size === 1) continue;
-      const [hw, hh] = this.halfSize(other);
-      const corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => this.toSource(other, x, y));
+      const corners = this._outline(other);
       ctx.strokeStyle = '#00aaff';
       ctx.lineWidth = (other.id === this.selectedId ? 3 : 2) / k;
       ctx.setLineDash(other.id === this.selectedId ? [] : [10 / k, 6 / k]);
@@ -404,7 +499,7 @@ export class Designer extends EventTarget {
     const it = this.selectedIds.size === 1 ? this.selected : null;
     if (it && !it.hidden) {
       const [hw, hh] = this.halfSize(it);
-      const corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => this.toSource(it, x, y));
+      const corners = this._outline(it);
       ctx.strokeStyle = '#00aaff';
       ctx.lineWidth = 2 / k;
       for (const shift of [0, -SRC_W, SRC_W]) {
@@ -416,7 +511,7 @@ export class Designer extends EventTarget {
       const hs = HANDLE * dpr / k;
       ctx.fillStyle = '#ffffff';
       // Scale handle (bottom-right) and rotate handle (above top centre).
-      const [sx, sy] = corners[2];
+      const [sx, sy] = this.toSource(it, hw, hh);
       ctx.fillRect(sx - hs / 2, sy - hs / 2, hs, hs);
       ctx.strokeRect(sx - hs / 2, sy - hs / 2, hs, hs);
       const [rx, ry] = this.toSource(it, 0, -hh - 30 * dpr / k);
@@ -638,9 +733,8 @@ export class Designer extends EventTarget {
         const ratio = Math.hypot(lx, ly) / d.startDist;
         it.size = Math.max(8, Math.min(d.startSize * ratio, SRC_H * 2));
       } else if (d.mode === 'rotate') {
-        let dx = px - it.x;
-        if (dx > SRC_W / 2) dx -= SRC_W; else if (dx < -SRC_W / 2) dx += SRC_W;
-        let deg = (Math.atan2(py - it.y, dx / this.stretchAt(it.y)) * 180) / Math.PI + 90;
+        const [dx, dy] = this._offset(it, px, py);
+        let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
         if (e.shiftKey) deg = Math.round(deg / 15) * 15;
         it.rotation = ((deg + 540) % 360) - 180;
       }
