@@ -274,9 +274,31 @@ export class Designer extends EventTarget {
       }
       ctx.drawImage(this._bgLayer, 0, 0);
     }
-    drawScenery(ctx, this.layers, SRC_W, SRC_H, (y) => this.stretchAt(y));
+    ctx.drawImage(this._sceneryLayer(), 0, 0);
     for (const it of this.items) if (!it.hidden) this._drawItem(ctx, it);
     ctx.restore();
+  }
+
+  /** The scenery layers on a transparent canvas, redrawn only when their settings change. */
+  _sceneryLayer() {
+    const key = JSON.stringify([this.layers, this.roundOnSphere]);
+    if (this._scenery?.key === key) return this._scenery.canvas;
+    const canvas = this._scenery?.canvas || document.createElement('canvas');
+    canvas.width = SRC_W; canvas.height = SRC_H; // also clears it
+    const ctx = canvas.getContext('2d');
+    // Stars and snowflakes lie flat on the sphere like items do (see spherewarp.js).
+    const place = this.roundOnSphere ? (x, y, reach, rot, draw) => {
+      const n = Math.max(1, Math.ceil(reach * 2) + 2);
+      const fc = document.createElement('canvas');
+      fc.width = fc.height = n;
+      const fctx = fc.getContext('2d', { willReadFrequently: true });
+      fctx.translate(n / 2, n / 2);
+      draw(fctx);
+      this._blitWarped(ctx, fctx.getImageData(0, 0, n, n), x, y, (rot * 180) / Math.PI, 1);
+    } : null;
+    drawScenery(ctx, this.layers, SRC_W, SRC_H, (y) => this.stretchAt(y), place);
+    this._scenery = { key, canvas };
+    return canvas;
   }
 
   /** Where the background image is drawn (source px), after fit, zoom and shift. */
@@ -331,13 +353,18 @@ export class Designer extends EventTarget {
 
   /** Warp the flat item onto the equirectangular canvas so it looks undistorted on the sphere. */
   _drawItemOnSphere(ctx, it) {
-    const { image, x, y } = warpRaster(frameAt(SRC_W, SRC_H, it.x, it.y), this._flatRaster(it), it.rotation || 0);
+    this._blitWarped(ctx, this._flatRaster(it), it.x, it.y, it.rotation || 0, it.opacity ?? 1);
+  }
+
+  /** Lay a flat raster (centred on its middle) on the sphere at source point (cx, cy). */
+  _blitWarped(ctx, flat, cx, cy, rotDeg, alpha) {
+    const { image, x, y } = warpRaster(frameAt(SRC_W, SRC_H, cx, cy), flat, rotDeg);
     if (!this._warpCanvas) this._warpCanvas = document.createElement('canvas');
     const wc = this._warpCanvas;
     wc.width = image.width; wc.height = image.height;
     wc.getContext('2d').putImageData(image, 0, 0);
     ctx.save();
-    ctx.globalAlpha = it.opacity ?? 1;
+    ctx.globalAlpha = alpha;
     for (const shift of [0, -SRC_W, SRC_W]) {
       if (x + shift + image.width < 0 || x + shift > SRC_W) continue;
       ctx.drawImage(wc, x + shift, y);

@@ -115,19 +115,39 @@ export function warpRaster(f, src, rotDeg) {
     cosLon[i] = Math.cos(lon); sinLon[i] = Math.sin(lon);
   }
   const { c, e, n, R } = f;
-  const cosMax = Math.cos(Math.min((Math.hypot(hw, hh) + 2) / R, Math.PI));
-  for (let j = 0; j < b.h; j++) {
+  // Exact tangent-plane offset of output pixel (i, j). It changes smoothly across the canvas (even
+  // over a pole), so it is computed on a coarse grid and interpolated in between.
+  const exact = (i, j, outXY) => {
     const col = ((b.y + j + 0.5) / f.H) * Math.PI;
     const st = Math.sin(col), ct = Math.cos(col);
+    const px = st * cosLon[i], py = st * sinLon[i];
+    const cosA = px * c[0] + py * c[1] + ct * c[2];
+    const ang = Math.acos(cosA > 1 ? 1 : cosA < -1 ? -1 : cosA);
+    const sinA = Math.sin(ang);
+    const k = sinA > EPS ? (R * ang) / sinA : R;
+    outXY[0] = k * (px * e[0] + py * e[1]);
+    outXY[1] = -k * (px * n[0] + py * n[1] + ct * n[2]);
+  };
+  const STEP = 4;
+  const gw = Math.ceil((b.w - 1) / STEP) + 1, gh = Math.ceil((b.h - 1) / STEP) + 1;
+  const gx = new Float64Array(gw * gh), gy = new Float64Array(gw * gh), tmp = [0, 0];
+  for (let q = 0; q < gh; q++) {
+    for (let p = 0; p < gw; p++) {
+      exact(Math.min(p * STEP, b.w - 1), Math.min(q * STEP, b.h - 1), tmp);
+      gx[q * gw + p] = tmp[0]; gy[q * gw + p] = tmp[1];
+    }
+  }
+  for (let j = 0; j < b.h; j++) {
+    const q0 = Math.min(Math.floor(j / STEP), gh - 2 < 0 ? 0 : gh - 2), q1 = Math.min(q0 + 1, gh - 1);
+    const jy0 = q0 * STEP, jy1 = Math.min(q1 * STEP, b.h - 1);
+    const tv = jy1 > jy0 ? (j - jy0) / (jy1 - jy0) : 0;
     for (let i = 0; i < b.w; i++) {
-      // Same as canvasToPlane(), inlined: this runs for every pixel near the item.
-      const px = st * cosLon[i], py = st * sinLon[i];
-      const cosA = px * c[0] + py * c[1] + ct * c[2];
-      if (cosA < cosMax) continue; // farther from the centre than any corner
-      const ang = Math.acos(cosA > 1 ? 1 : cosA);
-      const sinA = Math.sin(ang);
-      const k = sinA > EPS ? (R * ang) / sinA : R;
-      const dx = k * (px * e[0] + py * e[1]), dy = -k * (px * n[0] + py * n[1] + ct * n[2]);
+      const p0 = Math.min(Math.floor(i / STEP), gw - 2 < 0 ? 0 : gw - 2), p1 = Math.min(p0 + 1, gw - 1);
+      const ix0 = p0 * STEP, ix1 = Math.min(p1 * STEP, b.w - 1);
+      const tu = ix1 > ix0 ? (i - ix0) / (ix1 - ix0) : 0;
+      const a00 = q0 * gw + p0, a01 = q0 * gw + p1, a10 = q1 * gw + p0, a11 = q1 * gw + p1;
+      const dx = (gx[a00] * (1 - tu) + gx[a01] * tu) * (1 - tv) + (gx[a10] * (1 - tu) + gx[a11] * tu) * tv;
+      const dy = (gy[a00] * (1 - tu) + gy[a01] * tu) * (1 - tv) + (gy[a10] * (1 - tu) + gy[a11] * tu) * tv;
       // Undo the rotation, then sample the flat item (bilinear, premultiplied).
       const u = dx * ca - dy * sa + hw - 0.5, v = dx * sa + dy * ca + hh - 0.5;
       if (u <= -1 || v <= -1 || u >= sw || v >= sh) continue;
