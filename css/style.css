@@ -200,3 +200,30 @@ legend { color: var(--muted); font-size: 12px; }
 .lighting-controls input[type=range] { width: 80px; }
 .lighting-controls input[type=color] { width: 32px; height: 26px; padding: 0 2px; }
 #btnPasteClipboard { width: 100%; margin-top: 8px; }
+
+/* ------------------------------------------- columns scroll on their own */
+@media (min-width: 801px) {
+  body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar { flex: none; }
+  .layout { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .tools, .workspace { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+}
+@media (min-width: 1201px) {
+  .workspace { overflow: hidden; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .design-pane, .preview-pane { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+}
+
+/* ------------------------- one column: sections fold into tappable headers */
+@media (max-width: 800px) {
+  .collapse-toggle { cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .collapse-toggle::before {
+    content: '▸'; display: inline-block; width: 1em; margin-right: 4px;
+    color: var(--muted); transition: transform .15s;
+  }
+  .collapsible:not(.collapsed) > .collapse-head .collapse-toggle::before,
+  .collapsible:not(.collapsed) > .collapse-toggle::before { transform: rotate(90deg); }
+  .collapsible.collapsed > :not(.collapse-head) { display: none !important; }
+  .collapsible.collapsed > .collapse-head { margin-bottom: 0; }
+  .tools section.collapsible.collapsed h2 { margin-bottom: 0; }
+  .params > .collapsible > h3.collapse-head { padding: 4px 0; }
+}
