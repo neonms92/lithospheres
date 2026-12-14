@@ -33,6 +33,7 @@ export class Designer extends EventTarget {
     this.selectedId = null;      // the primary selection: the one with handles and shown in the panel
     this.selectedIds = new Set(); // every selected item (includes selectedId)
     this.multiMode = false;       // touch "Select" mode: taps add or remove items instead of replacing
+    // Items, stars and snowflakes always lie flat on the sphere (no longer a user option).
     this.roundOnSphere = true;
     this.guides = { theta0: 0, theta1: Math.PI, collarTop: -1, collarBottom: 10 };
     this.grayscale = false;
