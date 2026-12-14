@@ -371,17 +371,7 @@ function renderSceneryControls() {
 renderSceneryControls();
 
 // ---------------------------------------------------------------- text tool
-const fontSelect = $('fontSelect');
-for (const f of FONT_LIST) {
-  const o = document.createElement('option');
-  o.value = o.textContent = f;
-  fontSelect.append(o);
-  const d = document.createElement('option');
-  d.value = f;
-  $('fontNames').append(d);
-}
-fontSelect.value = 'Pacifico';
-fontSelect.addEventListener('change', () => { $('fontCustom').value = ''; });
+const TEXT_DEFAULTS = { font: 'Pacifico', weight: 400, italic: false, size: 120, color: '#ffffff', stroke: 4, strokeColor: '#000000' };
 
 async function ensureFont(family, weight, statusEl) {
   if (statusEl) statusEl.textContent = `Loading “${family}”…`;
@@ -390,19 +380,145 @@ async function ensureFont(family, weight, statusEl) {
   return ok;
 }
 
+// Adds a text layer straight away with default settings; select it to change anything.
 $('btnAddText').addEventListener('click', async () => {
-  const text = $('textInput').value.trim();
-  if (!text) return;
-  const font = $('fontCustom').value.trim() || fontSelect.value;
-  const weight = $('textBold').checked ? 700 : 400;
-  await ensureFont(font, weight, $('fontStatus'));
+  await ensureFont(TEXT_DEFAULTS.font, TEXT_DEFAULTS.weight, $('fontStatus'));
   designer.addItem({
-    id: newId(), type: 'text', text, font, weight, italic: $('textItalic').checked,
-    size: Math.max(8, +$('textSize').value || 120), color: $('textColor').value,
-    stroke: +$('textStroke').value || 0, strokeColor: $('textStrokeColor').value,
+    id: newId(), type: 'text', text: String(new Date().getFullYear()), ...TEXT_DEFAULTS,
     x: SRC_W / 2, y: SRC_H / 2, rotation: 0, opacity: 1, align: 'center',
   });
 });
+
+// ---------------------------------------------------------------- font dialog
+// Font list on the left (searchable, each name drawn in its own font), the text and a preview
+// of the layer on the right. Apply changes every selected text layer.
+const fontDialog = $('fontDialog');
+const fontList = $('fontList');
+const fontPreview = $('fontPreview');
+let fdDraft = null;            // copy of the primary text layer being edited
+
+// Each list entry shows its name in its own font, from a tiny Google Fonts subset loaded under
+// a private family name so it never stands in for the real font on the canvas.
+const previewFamilies = new Map();
+function loadNamePreview(family, el) {
+  const alias = 'fontname-' + family.replace(/[^a-z0-9]/gi, '-');
+  const apply = () => { el.style.fontFamily = `"${alias}", sans-serif`; };
+  if (previewFamilies.has(family)) { previewFamilies.get(family).then(apply); return; }
+  const fam = encodeURIComponent(family).replace(/%20/g, '+');
+  const p = fetch(`https://fonts.googleapis.com/css2?family=${fam}&text=${encodeURIComponent(family)}`)
+    .then((r) => (r.ok ? r.text() : Promise.reject()))
+    .then((css) => {
+      const style = document.createElement('style');
+      style.textContent = css.replace(/font-family:\s*'[^']*'/g, `font-family: '${alias}'`);
+      document.head.append(style);
+      return document.fonts.load(`16px "${alias}"`, family);
+    })
+    .catch(() => {});
+  previewFamilies.set(family, p);
+  p.then(apply);
+}
+const nameObserver = new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) { nameObserver.unobserve(e.target); loadNamePreview(e.target.dataset.font, e.target); }
+}, { root: fontList });
+
+function fontEntry(family, label = family) {
+  const li = document.createElement('li');
+  li.setAttribute('role', 'option');
+  li.dataset.font = family;
+  li.textContent = label;
+  li.addEventListener('click', () => pickFont(family));
+  return li;
+}
+function renderFontList() {
+  const q = $('fontSearch').value.trim();
+  const ql = q.toLowerCase();
+  const matches = FONT_LIST.filter((f) => f.toLowerCase().includes(ql));
+  const items = [];
+  // Any other Google Fonts family can be typed in.
+  if (q && !FONT_LIST.some((f) => f.toLowerCase() === ql)) {
+    const li = fontEntry(q, `Use “${q}” from Google Fonts`);
+    li.classList.add('custom');
+    items.push(li);
+  }
+  for (const f of matches) {
+    const li = fontEntry(f);
+    nameObserver.observe(li);
+    items.push(li);
+  }
+  if (fdDraft && !items.length) items.push(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No matches' }));
+  fontList.replaceChildren(...items);
+  markCurrentFont();
+}
+function markCurrentFont() {
+  for (const li of fontList.children) {
+    const on = !!fdDraft && li.dataset.font === fdDraft.font && !li.classList.contains('custom');
+    li.classList.toggle('on', on);
+    li.setAttribute('aria-selected', String(on));
+  }
+}
+async function pickFont(family) {
+  if (!fdDraft) return;
+  fdDraft.font = family;
+  markCurrentFont();
+  drawFontPreview();
+  await ensureFont(family, fdDraft.weight, $('fdStatus'));
+  if (fdDraft?.font === family) drawFontPreview();
+}
+function drawFontPreview() {
+  if (!fdDraft) return;
+  const dpr = window.devicePixelRatio || 1;
+  const cw = fontPreview.clientWidth || 300, ch = fontPreview.clientHeight || 150;
+  fontPreview.width = Math.round(cw * dpr);
+  fontPreview.height = Math.round(ch * dpr);
+  const ctx = fontPreview.getContext('2d');
+  ctx.fillStyle = designer.bg.color;
+  ctx.fillRect(0, 0, fontPreview.width, fontPreview.height);
+  const item = { ...fdDraft, text: fdDraft.text || ' ' };
+  const m = designer._measureText(item);
+  const k = Math.min(fontPreview.width / m.w, fontPreview.height / m.h) * 0.9;
+  ctx.save();
+  ctx.translate(fontPreview.width / 2, fontPreview.height / 2);
+  ctx.scale(k, k);
+  ctx.globalAlpha = item.opacity ?? 1;
+  designer._drawText(ctx, item);
+  ctx.restore();
+}
+function openFontDialog() {
+  const it = designer.selected;
+  if (!it || it.type !== 'text') return;
+  fdDraft = { ...it };
+  $('fdText').value = it.text;
+  $('fontSearch').value = '';
+  $('fdStatus').textContent = '';
+  renderFontList();
+  fontDialog.showModal();
+  drawFontPreview();
+  fontList.querySelector('li.on')?.scrollIntoView({ block: 'center' });
+  if (matchMedia('(hover: hover)').matches) $('fontSearch').focus();
+  const d = fdDraft;
+  ensureFont(d.font, d.weight, null).then(() => { if (fdDraft === d) drawFontPreview(); });
+}
+$('selFontBtn').addEventListener('click', openFontDialog);
+$('fontSearch').addEventListener('input', renderFontList);
+$('fontSearch').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); const li = fontList.querySelector('li[data-font]'); if (li) pickFont(li.dataset.font); }
+});
+$('fdText').addEventListener('input', () => { if (fdDraft) { fdDraft.text = $('fdText').value; drawFontPreview(); } });
+$('fdCancel').addEventListener('click', () => fontDialog.close());
+$('fdApply').addEventListener('click', () => {
+  const d = fdDraft;
+  if (d) {
+    const text = d.text.trim() ? d.text : ' ';
+    const items = selItems().filter((it) => it.type === 'text');
+    for (const it of items) { it.font = d.font; it.text = text; }
+    designer.changed();
+    syncSelectionInputs();
+  }
+  fontDialog.close();
+});
+fontDialog.addEventListener('close', () => { fdDraft = null; });
+fontDialog.addEventListener('keydown', (e) => e.stopPropagation());   // keep app shortcuts out of it
+fontDialog.addEventListener('click', (e) => { if (e.target === fontDialog) fontDialog.close(); });
 
 // ---------------------------------------------------------------- selection panel
 // Several layers can be selected: the panel shows the primary one's values, and every change
@@ -428,7 +544,8 @@ function syncSelectionInputs() {
   renderSettings(it);
   if (it.type === 'text') {
     if (document.activeElement !== $('selText')) $('selText').value = it.text;
-    if (document.activeElement !== $('selFont')) $('selFont').value = it.font;
+    $('selFontName').textContent = it.font;
+    $('selFontName').style.fontFamily = `"${it.font}", sans-serif`;
     $('selColor').value = it.color;
     $('selStroke').value = it.stroke || 0;
     $('selStrokeColor').value = it.strokeColor || '#ffffff';
@@ -584,14 +701,11 @@ onSel('selItalic', (it, el) => (it.italic = el.checked), 'change');
 async function refontSelected() {
   const items = selItems().filter((it) => it.type === 'text');
   if (!items.length) return;
-  const family = $('selFont').value.trim();
-  if (!family) return;
   const weight = $('selBold').checked ? 700 : 400;
-  await ensureFont(family, weight, $('fontStatus'));
-  for (const it of items) { it.font = family; it.weight = weight; }
+  for (const family of new Set(items.map((it) => it.font))) await ensureFont(family, weight, $('fontStatus'));
+  for (const it of items) it.weight = weight;
   designer.changed();
 }
-$('selFont').addEventListener('change', refontSelected);
 $('selBold').addEventListener('change', refontSelected);
 
 function deleteSelected() {
