@@ -46,6 +46,7 @@
         </label>
         <button id="btnPasteClipboard" hidden>Paste from Clipboard</button>
         <div id="library" class="library"></div>
+        <button id="btnAddText" class="add-text" title="Add a text layer; select it to change the words, font and colours">Add Text</button>
       </section>
 
       <section class="collapsible" data-collapse="closed">
@@ -80,32 +81,6 @@
         <template id="help-scenery"><p>Sample backgrounds that loop seamlessly around the sphere. Mix and match; they sit over the background and under your circles and text.</p></template>
         <div id="sceneryLayers"></div>
       </section>
-
-      <section class="collapsible" data-collapse="closed">
-        <h2 class="collapse-head collapse-toggle">Text</h2>
-        <textarea autocomplete="off" id="textInput" rows="2" placeholder="Type your text">Happy Birthday</textarea>
-        <label>Google font
-          <select autocomplete="off" id="fontSelect"></select>
-        </label>
-        <label>…or any Google Fonts family name
-          <input autocomplete="off" type="text" id="fontCustom" placeholder="e.g. Josefin Sans" list="fontNames">
-        </label>
-        <datalist id="fontNames"></datalist>
-        <div class="row">
-          <label>Size <input autocomplete="off" type="number" id="textSize" value="120" min="8" max="1000"></label>
-          <label>Color <input autocomplete="off" type="color" id="textColor" value="#ffffff"></label>
-        </div>
-        <div class="row">
-          <label class="check"><input autocomplete="off" type="checkbox" id="textBold"> Bold</label>
-          <label class="check"><input autocomplete="off" type="checkbox" id="textItalic"> Italic</label>
-        </div>
-        <div class="row">
-          <label>Outline <input autocomplete="off" type="number" id="textStroke" value="4" min="0" max="40"></label>
-          <label>Outline color <input autocomplete="off" type="color" id="textStrokeColor" value="#000000"></label>
-        </div>
-        <button id="btnAddText" class="primary">Add text</button>
-        <p id="fontStatus" class="hint"></p>
-      </section>
     </aside>
 
     <!-- Centre: design + preview -->
@@ -128,13 +103,14 @@
           <div id="selSettings" class="settings"></div>
           <div id="selTextFields" class="row" hidden>
             <textarea autocomplete="off" id="selText" rows="2"></textarea>
-            <label>Font <input autocomplete="off" type="text" id="selFont" list="fontNames"></label>
+            <button type="button" id="selFontBtn" class="font-btn" title="Choose a font and edit the text">Font: <span id="selFontName"></span>…</button>
             <label>Color <input autocomplete="off" type="color" id="selColor"></label>
             <label>Outline <input autocomplete="off" type="number" id="selStroke" min="0" max="40"></label>
             <label>Outline color <input autocomplete="off" type="color" id="selStrokeColor"></label>
             <label class="check"><input autocomplete="off" type="checkbox" id="selBold"> Bold</label>
             <label class="check"><input autocomplete="off" type="checkbox" id="selItalic"> Italic</label>
           </div>
+          <p id="fontStatus" class="hint"></p>
           <div class="row">
             <button id="selRecut" class="small" title="Or tap the selected cut-out again">Re-cut…</button>
             <button id="selUp" class="small">Bring forward</button>
@@ -238,6 +214,25 @@
     <h2 id="helpTitle"></h2>
     <div id="helpBody"></div>
     <form method="dialog"><button class="primary">Close</button></form>
+  </dialog>
+
+  <dialog id="fontDialog" class="font-dialog">
+    <h2>Text and font</h2>
+    <div class="font-body">
+      <div class="font-pick">
+        <input autocomplete="off" type="search" id="fontSearch" placeholder="Search fonts, or type any Google Fonts name">
+        <ul id="fontList" role="listbox" aria-label="Fonts"></ul>
+      </div>
+      <div class="font-side">
+        <label>Text <textarea autocomplete="off" id="fdText" rows="3"></textarea></label>
+        <canvas id="fontPreview"></canvas>
+        <p id="fdStatus" class="hint"></p>
+      </div>
+    </div>
+    <div class="font-actions">
+      <button type="button" id="fdCancel">Cancel</button>
+      <button type="button" id="fdApply" class="primary">Apply</button>
+    </div>
   </dialog>
 
   <!-- Cutter modal (circle or rectangle) -->
