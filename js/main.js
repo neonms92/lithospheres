@@ -161,7 +161,6 @@ designer.addEventListener('change', () => {
 designer.addEventListener('selection', () => { renderLayers(); renderSelection(); });
 designer.addEventListener('itemedit', () => syncSelectionInputs());
 
-$('roundOnSphere').addEventListener('change', (e) => { designer.roundOnSphere = e.target.checked; designer.changed(); });
 $('grayscale').addEventListener('change', (e) => { designer.grayscale = e.target.checked; designer.redrawDisplay(); });
 
 // ---------------------------------------------------------------- images / library
@@ -1034,7 +1033,6 @@ function serialise() {
     app: 'lithospheres', version: 1,
     name: $('projectName').value.trim(),
     params: readParams(),
-    roundOnSphere: designer.roundOnSphere,
     bg: {
       color: designer.bg.color, fit: designer.bg.fit, libId: designer.bg.libId,
       offsetX: designer.bg.offsetX, offsetY: designer.bg.offsetY, zoom: designer.bg.zoom, wrap: designer.bg.wrap,
@@ -1062,8 +1060,6 @@ async function deserialise(data) {
   $('projectName').value = typeof data.name === 'string' ? data.name : '';
   syncTitle();
   writeParams(data.params || {});
-  designer.roundOnSphere = data.roundOnSphere !== false;
-  $('roundOnSphere').checked = designer.roundOnSphere;
   designer.bg.color = data.bg?.color || '#ffffff';
   designer.bg.fit = data.bg?.fit || 'cover';
   designer.bg.libId = data.bg?.libId ?? null;
@@ -1189,7 +1185,6 @@ function snapshot() {
   return {
     name: $('projectName').value,
     params: readParams(),
-    roundOnSphere: designer.roundOnSphere,
     bg: { ...designer.bg },
     bands: { ...designer.bands },
     layers: JSON.parse(JSON.stringify(designer.layers)),
@@ -1216,8 +1211,6 @@ function restoreSnapshot(s) {
     $('projectName').value = s.name;
     syncTitle();
     writeParams(s.params);
-    designer.roundOnSphere = s.roundOnSphere;
-    $('roundOnSphere').checked = s.roundOnSphere;
     designer.bg = { ...s.bg };
     designer.bands = { ...s.bands };
     designer.layers = JSON.parse(JSON.stringify(s.layers));
