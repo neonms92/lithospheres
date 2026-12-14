@@ -569,11 +569,16 @@ export class Designer extends EventTarget {
     return best;
   }
 
-  setBand(key, frac) {
+  /**
+   * Move one border line; lines in its way are pushed along with it. `from` is where the lines
+   * were when the drag began, so pushed lines return there as the dragged one backs off.
+   */
+  setBand(key, frac, from = this.bands) {
     const i = BAND_KEYS.indexOf(key);
-    const lo = i > 0 ? this.bands[BAND_KEYS[i - 1]] : 0;
-    const hi = i < 3 ? this.bands[BAND_KEYS[i + 1]] : 1;
-    this.bands[key] = Math.min(Math.max(frac, lo), hi);
+    const v = Math.min(Math.max(frac, 0), 1);
+    BAND_KEYS.forEach((k, j) => {
+      this.bands[k] = j < i ? Math.min(from[k], v) : j > i ? Math.max(from[k], v) : v;
+    });
     this.changed();
     this.dispatchEvent(new Event('bgedit'));
   }
@@ -645,7 +650,7 @@ export class Designer extends EventTarget {
       const band = handle ? null : this._bandAt(px, py, true) || (!this.hitTest(px, py) && this._bandAt(px, py, false));
       if (band) {
         c.setPointerCapture(e.pointerId);
-        this._drag = { mode: 'band', key: band };
+        this._drag = { mode: 'band', key: band, start: { ...this.bands } };
         return;
       }
       const it = handle ? this.selected : this.hitTest(px, py);
@@ -707,7 +712,7 @@ export class Designer extends EventTarget {
       if (!d.moved && Math.hypot(e.clientX - d.cx0, e.clientY - d.cy0) > 6) { d.moved = true; d.tap = null; clearTimeout(this._longPress); }
       if (d.mode === 'move' && !d.moved) return;
       if (d.mode === 'band') {
-        this.setBand(d.key, py / SRC_H);
+        this.setBand(d.key, py / SRC_H, d.start);
         return;
       }
       if (d.mode === 'pan') {
