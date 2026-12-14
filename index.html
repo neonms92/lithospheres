@@ -239,7 +239,7 @@
   <div id="cutter" class="modal" hidden tabindex="-1">
     <div class="modal-box">
       <h2>Cut out a shape <button type="button" class="help-btn" data-help="help-cutter" data-help-title="Cut out a shape" aria-label="Help: Cut out a shape" title="Help">?</button></h2>
-      <template id="help-cutter"><p>The cut shape stays put: drag to move the image under it, scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. New cuts start with your last shape, size and fade.</p></template>
+      <template id="help-cutter"><p>The cut shape stays put: drag to move the image under it, scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. While “Stay inside the image” is on, the cut can't go past the image's edge; turn it off to include empty space. New cuts start with your last shape, size and fade.</p></template>
       <div class="cutter-body">
         <div class="cut-stage"><canvas id="cutCanvas"></canvas></div>
         <div class="cut-side">
@@ -255,6 +255,7 @@
             <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="white"> Fade to white</label>
             <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="none"> Hard edge</label>
           </fieldset>
+          <label class="check" title="Keep the whole cut inside the image, so it never takes in the empty space past the image's edge"><input autocomplete="off" type="checkbox" id="cutInside" checked> Stay inside the image</label>
           <label>Fade width <output id="cutFeatherOut"></output>
             <input autocomplete="off" type="range" id="cutFeather" min="0" max="60" value="25">
           </label>
