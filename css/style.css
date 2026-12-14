@@ -223,6 +223,8 @@ legend { color: var(--muted); font-size: 12px; }
   .collapsible:not(.collapsed) > .collapse-head .collapse-toggle::before,
   .collapsible:not(.collapsed) > .collapse-toggle::before { transform: rotate(90deg); }
   .collapsible.collapsed > :not(.collapse-head) { display: none !important; }
+  /* A folded card shows only its title (and [?]): header options hide with the rest. */
+  .collapsible.collapsed > .collapse-head > :not(h2):not(h3) { display: none !important; }
   .collapsible.collapsed > .collapse-head { margin-bottom: 0; }
   .tools section.collapsible.collapsed h2 { margin-bottom: 0; }
   .params > .collapsible > h3.collapse-head { padding: 4px 0; }
