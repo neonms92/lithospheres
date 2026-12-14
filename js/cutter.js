@@ -69,6 +69,7 @@ export class CircleCutter {
     this.featherOut = root.querySelector('#cutFeatherOut');
     this.fadeInputs = [...root.querySelectorAll('input[name="cutFade"]')];
     this.shapeInputs = [...root.querySelectorAll('input[name="cutShape"]')];
+    this.insideInput = root.querySelector('#cutInside');
     this.okBtn = root.querySelector('#cutOk');
     this.cancelBtn = root.querySelector('#cutCancel');
     this._resolve = null;
@@ -108,9 +109,12 @@ export class CircleCutter {
     this.fadeInputs.forEach((i) => (i.checked = i.value === this.crop.fade));
     this.shapeInputs.forEach((i) => (i.checked = i.value === this.crop.shape));
     this.okBtn.textContent = crop ? 'Update cut-out' : 'Add cut-out to design';
+    // On by default; a re-cut that already reaches past the image's edge opens with it off.
+    this.insideInput.checked = !crop || this._isInside();
     this.root.hidden = false;
     this._layout();
     this._fitZoom();
+    this._constrain();
     this._draw();
     return new Promise((res) => (this._resolve = res));
   }
@@ -213,6 +217,33 @@ export class CircleCutter {
     return [e.clientX - rect.left, e.clientY - rect.top];
   }
 
+  /** Half extents of the cut in image px. */
+  _half() {
+    const c = this.crop;
+    return c.shape === 'rect' ? [c.w / 2, c.h / 2] : [c.r, c.r];
+  }
+
+  _isInside() {
+    const [hx, hy] = this._half(), c = this.crop, eps = 0.5;
+    return c.cx - hx >= -eps && c.cy - hy >= -eps && c.cx + hx <= this.img.naturalWidth + eps && c.cy + hy <= this.img.naturalHeight + eps;
+  }
+
+  /**
+   * With "Stay inside the image" on, keep the whole cut on the image: shrink it if it's bigger
+   * than the image (zooming the view so the reticle keeps its size on screen), then slide it
+   * back inside.
+   */
+  _constrain() {
+    if (!this.insideInput.checked) return;
+    const c = this.crop, iw = this.img.naturalWidth, ih = this.img.naturalHeight;
+    const [hx, hy] = this._half();
+    const f = Math.max(1, (2 * hx) / iw, (2 * hy) / ih);
+    if (f > 1) { this.z *= f; c.r /= f; c.w /= f; c.h /= f; }
+    const [ax, ay] = this._half();
+    c.cx = Math.min(Math.max(c.cx, ax), iw - ax);
+    c.cy = Math.min(Math.max(c.cy, ay), ih - ay);
+  }
+
   /** Zoom the image by f around the reticle (f > 1 zooms in, so the cut covers less of the image). */
   _zoomBy(f) {
     const c = this.crop;
@@ -266,6 +297,7 @@ export class CircleCutter {
         drag.g.dist = g.dist;
         c.cx = drag.cx - (g.mx - drag.g.mx) / this.z;
         c.cy = drag.cy - (g.my - drag.g.my) / this.z;
+        this._constrain();
         drag.cx = c.cx; drag.cy = c.cy; drag.g.mx = g.mx; drag.g.my = g.my;
         this._draw();
         return;
@@ -283,7 +315,9 @@ export class CircleCutter {
         // Rectangle edges: change the proportions, keeping the reticle centred (and inside the view).
         if (drag.rx) c.w = Math.max(16, (2 * Math.min(Math.abs(x - this.vw / 2), this.vw / 2 - 4)) / this.z);
         if (drag.ry) c.h = Math.max(16, (2 * Math.min(Math.abs(y - this.vh / 2), this.vh / 2 - 4)) / this.z);
+        if (this.insideInput.checked) { c.w = Math.min(c.w, this.img.naturalWidth); c.h = Math.min(c.h, this.img.naturalHeight); }
       }
+      this._constrain();
       this._draw();
     });
     const end = (e) => {
@@ -297,6 +331,7 @@ export class CircleCutter {
       e.preventDefault();
       // Scrolling up zooms in (the cut takes in less of the image), scrolling down zooms out.
       this._zoomBy(Math.exp(-e.deltaY * 0.001));
+      this._constrain();
       this._draw();
     }, { passive: false });
 
@@ -309,14 +344,16 @@ export class CircleCutter {
       if (i.value === 'rect' && c.shape !== 'rect') { c.w = c.h = c.r * 2; }
       if (i.value === 'circle' && c.shape === 'rect') { c.r = Math.min(c.w, c.h) / 2; }
       c.shape = i.value;
+      this._constrain();
       this._draw();
     }));
+    this.insideInput.addEventListener('change', () => { this._constrain(); this._draw(); });
     this.okBtn.addEventListener('click', () => {
       this._remember(this.crop);
       this._close({ crop: { ...this.crop }, canvas: renderCut(this.img, this.crop) });
     });
     this.cancelBtn.addEventListener('click', () => this._close(null));
     this.root.addEventListener('keydown', (e) => { if (e.key === 'Escape') this._close(null); });
-    window.addEventListener('resize', () => { if (!this.root.hidden) { this._layout(); this._fitZoom(); this._draw(); } });
+    window.addEventListener('resize', () => { if (!this.root.hidden) { this._layout(); this._fitZoom(); this._constrain(); this._draw(); } });
   }
 }
