@@ -169,9 +169,9 @@ legend { color: var(--muted); font-size: 12px; }
   .topbar .actions .project-name { flex: 1 1 140px; width: auto; }
   .actions { width: 100%; gap: 6px; }
   .actions button { flex: 1 1 auto; padding: 8px 8px; font-size: 13px; }
-  /* Design and preview first, tools after. */
+  /* One column, top to bottom: Images (with Add Text), Background, Scenery layers, source, preview. */
   .layout { display: flex; flex-direction: column; padding: 8px; gap: 8px; min-height: 0; }
-  .workspace { order: -1; gap: 8px; }
+  .workspace { gap: 8px; }
   .panel, .pane { padding: 10px; }
   .pane-head .row.tight { gap: 10px; }
   /* Bigger touch targets. */
