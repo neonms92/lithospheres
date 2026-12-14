@@ -10,27 +10,67 @@ permissions:
   pages: write
   id-token: write
 
+# One Pages deploy at a time. A newer push replaces a run that is still
+# waiting, but a deploy that has already started is allowed to finish:
+# cancelling one mid-flight can leave Pages stuck on a half-made deployment.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      artifact: ${{ steps.name.outputs.artifact }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check mesh generator
         run: node tests/mesh.test.mjs && node tests/spherewarp.test.mjs
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - name: Collect site files
         run: |
           mkdir _site
-          cp -r index.html css js vendor .nojekyll _site/
-      - uses: actions/upload-pages-artifact@v3
+          cp -r index.html css js vendor _site/
+      # The artifact name carries the run attempt so that "Re-run all jobs"
+      # never leaves two artifacts with the same name in one run (deploy-pages
+      # refuses to pick between them). "Re-run failed jobs" reruns only the
+      # deploy job, which reuses this job's output and so the original artifact.
+      - id: name
+        run: echo "artifact=github-pages-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v5
         with:
+          name: ${{ steps.name.outputs.artifact }}
           path: _site
-      - id: deployment
-        uses: actions/deploy-pages@v4
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy1.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy3.outputs.page_url }}
+    steps:
+      # deploy-pages does not retry by itself. It fails when the artifact list
+      # has not caught up with a just-finished upload ("Found 0 artifact(s)"),
+      # and when Pages reports "Deployment failed, try again later". Both clear
+      # up on their own, so try up to three times with a pause in between.
+      - id: deploy1
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
+      - if: steps.deploy1.outcome == 'failure'
+        run: sleep 20
+      - id: deploy2
+        if: steps.deploy1.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
+      - if: steps.deploy2.outcome == 'failure'
+        run: sleep 60
+      - id: deploy3
+        if: steps.deploy2.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
