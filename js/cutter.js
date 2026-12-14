@@ -60,21 +60,51 @@ export function renderCut(img, crop, maxOut = MAX_OUT) {
 /** Older name, kept for saved projects and callers. */
 export const renderCircle = renderCut;
 
-export class CircleCutter {
-  constructor(root) {
+/**
+ * The image dialog: one per library image. In "Cut-outs" mode it shows the image with every cut-out
+ * made from it outlined (the active one blue, the rest gray) and edits the active one live. In
+ * "Background" mode (and for the pseudo "Background" tile, which has no image) it shows the
+ * background as it lands on the design, beside the background and scenery controls.
+ *
+ * The app supplies the layers through `hooks`:
+ *   cuts(entry) → cut-out items made from the image      addCut(entry, crop) → new item
+ *   removeCut(item)        changed(item)  (crop edited: re-render the item's canvas)
+ *   isBackground(entry)    setBackground(entry, on)       bgPanel(entry)  (show/hide image-only controls)
+ *   backgroundCanvas()     close(keep, activeItem)
+ */
+export class ImageDialog {
+  constructor(root, hooks) {
     this.root = root;
-    this.canvas = root.querySelector('#cutCanvas');
-    this.previewCanvas = root.querySelector('#cutPreview');
-    this.featherInput = root.querySelector('#cutFeather');
-    this.featherOut = root.querySelector('#cutFeatherOut');
+    this.hooks = hooks;
+    const q = (sel) => root.querySelector(sel);
+    this.canvas = q('#cutCanvas');
+    this.previewCanvas = q('#cutPreview');
+    this.featherInput = q('#cutFeather');
+    this.featherOut = q('#cutFeatherOut');
     this.fadeInputs = [...root.querySelectorAll('input[name="cutFade"]')];
     this.shapeInputs = [...root.querySelectorAll('input[name="cutShape"]')];
-    this.insideInput = root.querySelector('#cutInside');
-    this.okBtn = root.querySelector('#cutOk');
-    this.cancelBtn = root.querySelector('#cutCancel');
-    this._resolve = null;
+    this.modeInputs = [...root.querySelectorAll('input[name="imgMode"]')];
+    this.insideInput = q('#cutInside');
+    this.okBtn = q('#cutOk');
+    this.cancelBtn = q('#cutCancel');
+    this.titleEl = q('#imgDlgTitle');
+    this.modeSeg = q('#imgModeSeg');
+    this.cutPanel = q('#cutPanel');
+    this.cutOptions = q('#cutOptions');
+    this.bgPanel = q('#bgPanel');
+    this.listEl = q('#cutList');
+    this.addBtn = q('#cutAdd');
+    this.entry = null;
+    this.img = null;
+    this.active = null;
+    this.mode = 'cut';
+    this.z = 1;
+    this._commitTimer = null;
     this._bind();
   }
+
+  get isOpen() { return !this.root.hidden; }
+  get crop() { return this.active?.crop; }
 
   /** The last cut's shape, size (relative to the image) and fade, for the next new cut. */
   _lastSettings() {
@@ -82,56 +112,156 @@ export class CircleCutter {
   }
 
   _remember(crop) {
+    if (!crop || !this.img) return;
     const m = Math.min(this.img.naturalWidth, this.img.naturalHeight);
     const last = { shape: crop.shape, r: crop.r / m, w: crop.w / m, h: crop.h / m, fade: crop.fade, feather: crop.feather };
     try { localStorage.setItem(LAST_KEY, JSON.stringify(last)); } catch { /* ignore */ }
   }
 
-  /** Open the cutter. Resolves with {crop, canvas} or null if cancelled. */
-  open(img, crop) {
-    this.img = img;
+  /** A new cut in the middle of the image, with the last cut's shape, size and fade. */
+  defaultCrop(img = this.img) {
     const iw = img.naturalWidth, ih = img.naturalHeight, m = Math.min(iw, ih);
-    if (crop) {
-      this.crop = { shape: 'circle', ...crop };
-      if (!this.crop.w) this.crop.w = this.crop.h = this.crop.r * 2;
-    } else {
-      const last = this._lastSettings();
-      const r = Math.min((last?.r || 0.45) * m, m / 2);
-      this.crop = {
-        shape: last?.shape === 'rect' ? 'rect' : 'circle',
-        cx: iw / 2, cy: ih / 2, r,
-        w: Math.min((last?.w || 0.9) * m, iw), h: Math.min((last?.h || 0.9) * m, ih),
-        fade: ['black', 'white', 'none'].includes(last?.fade) ? last.fade : 'black',
-        feather: Number.isFinite(last?.feather) ? last.feather : 25,
-      };
-    }
-    this.featherInput.value = this.crop.feather;
-    this.fadeInputs.forEach((i) => (i.checked = i.value === this.crop.fade));
-    this.shapeInputs.forEach((i) => (i.checked = i.value === this.crop.shape));
-    this.okBtn.textContent = crop ? 'Update cut-out' : 'Add cut-out to design';
-    // On by default; a re-cut that already reaches past the image's edge opens with it off.
-    this.insideInput.checked = !crop || this._isInside();
+    const last = this._lastSettings();
+    const r = Math.min((last?.r || 0.45) * m, m / 2);
+    return {
+      shape: last?.shape === 'rect' ? 'rect' : 'circle',
+      cx: iw / 2, cy: ih / 2, r,
+      w: Math.min((last?.w || 0.9) * m, iw), h: Math.min((last?.h || 0.9) * m, ih),
+      fade: ['black', 'white', 'none'].includes(last?.fade) ? last.fade : 'black',
+      feather: Number.isFinite(last?.feather) ? last.feather : 25,
+    };
+  }
+
+  /**
+   * Open the dialog for a library entry (null: the pseudo "Background" tile), optionally with one
+   * of its cut-outs active.
+   */
+  open(entry, active = null) {
+    this.entry = entry;
+    this.img = entry?.img || null;
+    this.mode = !entry || this.hooks.isBackground(entry) ? 'bg' : 'cut';
+    this.titleEl.textContent = entry ? entry.name : 'Background';
+    this.modeSeg.hidden = !entry;
     this.root.hidden = false;
+    this.active = null;
+    this._setActive(this.mode === 'cut' ? active : null, false);
+    this._syncMode();
+    this.root.focus({ preventScroll: true });
+  }
+
+  _close(keep) {
+    this._flushCommit();
+    if (keep) this._remember(this.crop);
+    this.root.hidden = true;
+    const active = this.active;
+    this.active = null;
+    this.entry = null;
+    this.img = null;
+    this.hooks.close(keep, active);
+  }
+
+  /** Redraw (e.g. after the design changed while the background is shown). */
+  redraw() { if (this.isOpen) this._draw(); }
+
+  cuts() { return this.entry ? this.hooks.cuts(this.entry) : []; }
+
+  _syncMode() {
+    this.modeInputs.forEach((i) => (i.checked = i.value === this.mode));
+    this.cutPanel.hidden = this.mode !== 'cut';
+    this.bgPanel.hidden = this.mode !== 'bg';
+    this.hooks.bgPanel(this.entry);
     this._layout();
     this._fitZoom();
-    this._constrain();
+    this._renderList();
     this._draw();
-    return new Promise((res) => (this._resolve = res));
   }
 
-  _close(result) {
-    this.root.hidden = true;
-    const r = this._resolve;
-    this._resolve = null;
-    if (r) r(result);
+  _setActive(item, redraw = true) {
+    if (this.active && this.active !== item) this._remember(this.active.crop);
+    this.active = item;
+    if (item) {
+      const c = item.crop;
+      if (!c.shape) c.shape = 'circle';
+      if (!c.w) c.w = c.h = c.r * 2;
+      this.featherInput.value = c.feather;
+      this.fadeInputs.forEach((i) => (i.checked = i.value === c.fade));
+      this.shapeInputs.forEach((i) => (i.checked = i.value === c.shape));
+      // On unless this cut already reaches past the image's edge.
+      this.insideInput.checked = this._isInside();
+    }
+    this.cutOptions.hidden = !item;
+    if (redraw) { this._layout(); this._fitZoom(); this._renderList(); this._draw(); }
   }
 
-  // The cut shape (the reticle) stays still in the middle of the view; zooming and panning move the
-  // image underneath it. `z` is screen (CSS) px per image px. The crop is kept in image px.
+  /** Re-render the active cut-out onto the design, a moment after the last change. */
+  _commit() {
+    clearTimeout(this._commitTimer);
+    const item = this.active;
+    this._commitTimer = setTimeout(() => { this._commitTimer = null; this.hooks.changed(item); this._renderList(); }, 120);
+    this._commitItem = item;
+  }
+
+  _flushCommit() {
+    if (!this._commitTimer) return;
+    clearTimeout(this._commitTimer);
+    this._commitTimer = null;
+    this.hooks.changed(this._commitItem);
+  }
+
+  _renderList() {
+    const ol = this.listEl;
+    ol.innerHTML = '';
+    if (this.mode !== 'cut') return;
+    const cuts = this.cuts();
+    if (!cuts.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = 'No cut-outs from this image yet.';
+      ol.append(li);
+    }
+    cuts.forEach((it, i) => {
+      const li = document.createElement('li');
+      li.classList.toggle('active', it === this.active);
+      li.tabIndex = 0;
+      const rect = it.crop?.shape === 'rect';
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      if (rect) c.style.borderRadius = '4px';
+      if (it.canvas) {
+        const ar = it.canvas.width / it.canvas.height;
+        const w = 64 * Math.min(1, ar), h = 64 * Math.min(1, 1 / ar);
+        c.getContext('2d').drawImage(it.canvas, 32 - w / 2, 32 - h / 2, w, h);
+      }
+      const name = document.createElement('span');
+      const fade = it.crop?.fade === 'none' ? 'hard edge' : `fade to ${it.crop?.fade}`;
+      name.textContent = `${rect ? 'Rectangle' : 'Circle'} ${i + 1} (${fade})${it.hidden ? ' · hidden' : ''}`;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'small del';
+      del.textContent = '×';
+      del.title = 'Delete this cut-out';
+      del.setAttribute('aria-label', 'Delete this cut-out');
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this.active === it) { this._flushCommit(); this.active = null; }
+        this.hooks.removeCut(it);
+        this._setActive(this.active);
+      });
+      li.append(c, name, del);
+      const pick = () => this._setActive(it === this.active ? null : it);
+      li.addEventListener('click', pick);
+      li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+      ol.append(li);
+    });
+  }
+
+  // While a cut-out is active its reticle stays still in the middle of the view and zooming and
+  // panning move the image underneath it; otherwise the whole image is shown. `z` is screen (CSS)
+  // px per image px. Crops are kept in image px.
   _layout() {
     const box = this.canvas.parentElement.getBoundingClientRect();
     const vw = Math.max(200, box.width - 8);
-    const vh = Math.max(200, Math.min(window.innerHeight * 0.6, vw));
+    const vh = this.mode === 'bg' ? vw / 2 : Math.max(200, Math.min(window.innerHeight * 0.6, vw));
     const dpr = window.devicePixelRatio || 1;
     this.vw = vw; this.vh = vh;
     this.canvas.style.width = `${vw}px`;
@@ -140,20 +270,36 @@ export class CircleCutter {
     this.canvas.height = Math.round(vh * dpr);
   }
 
-  /** Pick a zoom so the reticle fills most of the view. */
+  /** Active cut: the reticle fills most of the view. None: the whole image fits. */
   _fitZoom() {
     const c = this.crop;
+    if (!this.img) return;
+    if (!c) { this.z = 0.95 * Math.min(this.vw / this.img.naturalWidth, this.vh / this.img.naturalHeight); return; }
     this.z = c.shape === 'rect' ? 0.8 * Math.min(this.vw / c.w, this.vh / c.h) : (0.4 * Math.min(this.vw, this.vh)) / c.r;
+  }
+
+  /** The image point at the middle of the view. */
+  _centre() {
+    const c = this.crop;
+    return c ? [c.cx, c.cy] : [this.img.naturalWidth / 2, this.img.naturalHeight / 2];
   }
 
   /** Image px → view (CSS px). */
   _toView(x, y) {
-    return [this.vw / 2 + (x - this.crop.cx) * this.z, this.vh / 2 + (y - this.crop.cy) * this.z];
+    const [cx, cy] = this._centre();
+    return [this.vw / 2 + (x - cx) * this.z, this.vh / 2 + (y - cy) * this.z];
   }
 
-  _shapePath(ctx, k, inset = 0) {
-    const { r, w, h, shape } = this.crop;
-    const z = this.z * k, cx = (this.vw / 2) * k, cy = (this.vh / 2) * k;
+  /** View (CSS px) → image px. */
+  _toImage(x, y) {
+    const [cx, cy] = this._centre();
+    return [cx + (x - this.vw / 2) / this.z, cy + (y - this.vh / 2) / this.z];
+  }
+
+  _shapePath(ctx, k, crop, inset = 0) {
+    const { r, w, h, shape } = crop;
+    const [vx, vy] = this._toView(crop.cx, crop.cy);
+    const z = this.z * k, cx = vx * k, cy = vy * k;
     if (shape === 'rect') {
       const b = Math.min(w, h) / 2 * inset;
       ctx.rect(cx - (w / 2 - b) * z, cy - (h / 2 - b) * z, (w - 2 * b) * z, (h - 2 * b) * z);
@@ -164,12 +310,19 @@ export class CircleCutter {
   }
 
   _draw() {
+    if (!this.isOpen) return;
     const ctx = this.canvas.getContext('2d');
     const k = this.canvas.width / this.vw; // device px per CSS px
-    const iw = this.img.naturalWidth, ih = this.img.naturalHeight;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#1b1d24';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    if (this.mode === 'bg' || !this.img) {
+      // The background as it lands on the design: colour, image and scenery.
+      const src = this.hooks.backgroundCanvas();
+      if (src) ctx.drawImage(src, 0, 0, this.canvas.width, this.canvas.height);
+      return;
+    }
+    const iw = this.img.naturalWidth, ih = this.img.naturalHeight;
     const [x0, y0] = this._toView(0, 0);
     const ix = x0 * k, iy = y0 * k, iW = iw * this.z * k, iH = ih * this.z * k;
     // Checkerboard under the image so transparent areas are visible.
@@ -178,33 +331,50 @@ export class CircleCutter {
     const sq = 12 * k;
     for (let y = 0; y < this.canvas.height; y += sq) {
       for (let x = 0; x < this.canvas.width; x += sq) {
-        ctx.fillStyle = ((x + y) / sq) % 2 ? '#666' : '#444';
+        ctx.fillStyle = Math.round((x + y) / sq) % 2 ? '#666' : '#444';
         ctx.fillRect(x, y, sq, sq);
       }
     }
     ctx.restore();
     ctx.drawImage(this.img, ix, iy, iW, iH);
+    const active = this.crop;
     ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.beginPath();
-    ctx.rect(0, 0, this.canvas.width, this.canvas.height);
-    this._shapePath(ctx, k);
-    ctx.fill('evenodd');
-    ctx.strokeStyle = '#00aaff';
-    ctx.lineWidth = 2 * k;
-    ctx.beginPath();
-    this._shapePath(ctx, k);
-    ctx.stroke();
-    if (this.crop.fade !== 'none' && this.crop.feather > 0) {
-      ctx.setLineDash([6, 6]);
+    if (active) {
+      // Dim everything outside the active cut.
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.beginPath();
-      this._shapePath(ctx, k, this.crop.feather / 100);
+      ctx.rect(0, 0, this.canvas.width, this.canvas.height);
+      this._shapePath(ctx, k, active);
+      ctx.fill('evenodd');
+    }
+    // Every other cut-out from this image in gray, the active one in blue on top.
+    for (const it of this.cuts()) {
+      if (it === this.active || !it.crop) continue;
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+      ctx.lineWidth = 4 * k;
+      ctx.beginPath(); this._shapePath(ctx, k, it.crop); ctx.stroke();
+      ctx.strokeStyle = '#a4a9b6';
+      ctx.lineWidth = 2 * k;
+      ctx.beginPath(); this._shapePath(ctx, k, it.crop); ctx.stroke();
+    }
+    if (active) {
+      ctx.strokeStyle = '#00aaff';
+      ctx.lineWidth = 2 * k;
+      ctx.beginPath();
+      this._shapePath(ctx, k, active);
       ctx.stroke();
+      if (active.fade !== 'none' && active.feather > 0) {
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        this._shapePath(ctx, k, active, active.feather / 100);
+        ctx.stroke();
+      }
     }
     ctx.restore();
-    this.featherOut.textContent = `${this.crop.feather}%`;
+    if (!active) return;
+    this.featherOut.textContent = `${active.feather}%`;
     const pv = this.previewCanvas;
-    const out = renderCut(this.img, this.crop, pv.width);
+    const out = renderCut(this.img, active, pv.width);
     const pctx = pv.getContext('2d');
     pctx.clearRect(0, 0, pv.width, pv.height);
     const f = Math.min(pv.width / out.width, pv.height / out.height);
@@ -215,6 +385,21 @@ export class CircleCutter {
   _viewPoint(e) {
     const rect = this.canvas.getBoundingClientRect();
     return [e.clientX - rect.left, e.clientY - rect.top];
+  }
+
+  /** The top-most cut-out (other than `except`) whose shape covers view point (x, y). */
+  _cutAt(x, y, except = null) {
+    const [px, py] = this._toImage(x, y);
+    const cuts = this.cuts();
+    for (let i = cuts.length - 1; i >= 0; i--) {
+      const c = cuts[i].crop;
+      if (cuts[i] === except || !c) continue;
+      const inside = c.shape === 'rect'
+        ? Math.abs(px - c.cx) <= c.w / 2 && Math.abs(py - c.cy) <= c.h / 2
+        : Math.hypot(px - c.cx, py - c.cy) <= c.r;
+      if (inside) return cuts[i];
+    }
+    return null;
   }
 
   /** Half extents of the cut in image px. */
@@ -234,7 +419,7 @@ export class CircleCutter {
    * back inside.
    */
   _constrain() {
-    if (!this.insideInput.checked) return;
+    if (!this.crop || !this.insideInput.checked) return;
     const c = this.crop, iw = this.img.naturalWidth, ih = this.img.naturalHeight;
     const [hx, hy] = this._half();
     const f = Math.max(1, (2 * hx) / iw, (2 * hy) / ih);
@@ -265,6 +450,13 @@ export class CircleCutter {
     return rx || ry ? { mode: 'resize', rx, ry } : { mode: 'pan' };
   }
 
+  /** After the active crop changed: keep it in bounds, redraw, and update the design. */
+  _edited() {
+    this._constrain();
+    this._draw();
+    this._commit();
+  }
+
   _bind() {
     let drag = null;
     const pts = new Map(); // active pointers, for two-finger pinch
@@ -273,23 +465,32 @@ export class CircleCutter {
       const [ax, ay] = this._viewPoint(a), [bx, by] = this._viewPoint(b);
       return { dist: Math.max(Math.hypot(bx - ax, by - ay), 1), mx: (ax + bx) / 2, my: (ay + by) / 2 };
     };
+    const cutMode = () => this.mode === 'cut' && this.img;
     this.canvas.addEventListener('pointerdown', (e) => {
+      if (!cutMode()) return;
       pts.set(e.pointerId, e);
       this.canvas.setPointerCapture(e.pointerId);
+      const [x, y] = this._viewPoint(e);
+      if (!this.crop) { drag = { mode: 'tap', x0: x, y0: y }; return; }
       if (pts.size === 2) {
         // Pinch: spread or squeeze to zoom the image, move both fingers to pan it.
         drag = { mode: 'pinch', g: pinchState(), cx: this.crop.cx, cy: this.crop.cy };
         return;
       }
       if (pts.size > 2 || drag?.mode === 'pinch') return;
-      const [x, y] = this._viewPoint(e);
       const hit = this._hit(x, y, e.pointerType !== 'mouse');
-      drag = hit.mode === 'resize' ? hit : { mode: 'pan', x0: x, y0: y, cx: this.crop.cx, cy: this.crop.cy };
+      drag = hit.mode === 'resize' ? hit : { mode: 'pan', x0: x, y0: y, cx: this.crop.cx, cy: this.crop.cy, moved: false };
       if (drag.mode === 'pan') this.canvas.style.cursor = 'grabbing';
     });
     this.canvas.addEventListener('pointermove', (e) => {
+      if (!cutMode()) return;
       if (pts.has(e.pointerId)) pts.set(e.pointerId, e);
+      const [x, y] = this._viewPoint(e);
       const c = this.crop;
+      if (!c) {
+        this.canvas.style.cursor = this._cutAt(x, y) ? 'pointer' : 'default';
+        return;
+      }
       if (drag?.mode === 'pinch') {
         if (pts.size < 2) return;
         const g = pinchState();
@@ -300,15 +501,17 @@ export class CircleCutter {
         this._constrain();
         drag.cx = c.cx; drag.cy = c.cy; drag.g.mx = g.mx; drag.g.my = g.my;
         this._draw();
+        this._commit();
         return;
       }
-      const [x, y] = this._viewPoint(e);
-      if (!drag) {
+      if (!drag || drag.mode === 'tap') {
         const h = this._hit(x, y, false);
         this.canvas.style.cursor = h.mode === 'pan' ? 'grab' : h.rx && h.ry ? 'nwse-resize' : h.rx ? 'ew-resize' : 'ns-resize';
         return;
       }
       if (drag.mode === 'pan') {
+        if (Math.hypot(x - drag.x0, y - drag.y0) > 4) drag.moved = true;
+        if (!drag.moved) return;
         c.cx = drag.cx - (x - drag.x0) / this.z;
         c.cy = drag.cy - (y - drag.y0) / this.z;
       } else {
@@ -317,43 +520,74 @@ export class CircleCutter {
         if (drag.ry) c.h = Math.max(16, (2 * Math.min(Math.abs(y - this.vh / 2), this.vh / 2 - 4)) / this.z);
         if (this.insideInput.checked) { c.w = Math.min(c.w, this.img.naturalWidth); c.h = Math.min(c.h, this.img.naturalHeight); }
       }
-      this._constrain();
-      this._draw();
+      this._edited();
     });
     const end = (e) => {
       pts.delete(e.pointerId);
+      const d = drag;
       if (drag?.mode !== 'pinch' || pts.size === 0) drag = null;
-      this.canvas.style.cursor = 'grab';
+      this.canvas.style.cursor = this.crop ? 'grab' : 'default';
+      if (e.type !== 'pointerup' || !d || !cutMode()) return;
+      // A tap (no drag) on a gray reticle makes it the active one.
+      const [x, y] = this._viewPoint(e);
+      if (d.mode === 'tap' && Math.hypot(x - d.x0, y - d.y0) < 6) {
+        const hit = this._cutAt(x, y);
+        if (hit) this._setActive(hit);
+      } else if (d.mode === 'pan' && !d.moved) {
+        const [px, py] = this._toImage(x, y);
+        const c = this.crop, insideActive = c.shape === 'rect'
+          ? Math.abs(px - c.cx) <= c.w / 2 && Math.abs(py - c.cy) <= c.h / 2
+          : Math.hypot(px - c.cx, py - c.cy) <= c.r;
+        const hit = insideActive ? null : this._cutAt(x, y, this.active);
+        if (hit) this._setActive(hit);
+      }
     };
     this.canvas.addEventListener('pointerup', end);
     this.canvas.addEventListener('pointercancel', end);
     this.canvas.addEventListener('wheel', (e) => {
+      if (!cutMode() || !this.crop) return;
       e.preventDefault();
       // Scrolling up zooms in (the cut takes in less of the image), scrolling down zooms out.
       this._zoomBy(Math.exp(-e.deltaY * 0.001));
-      this._constrain();
-      this._draw();
+      this._edited();
     }, { passive: false });
 
-    this.featherInput.addEventListener('input', () => { this.crop.feather = +this.featherInput.value; this._draw(); });
-    this.fadeInputs.forEach((i) => i.addEventListener('change', () => { if (i.checked) { this.crop.fade = i.value; this._draw(); } }));
+    this.featherInput.addEventListener('input', () => { if (!this.crop) return; this.crop.feather = +this.featherInput.value; this._draw(); this._commit(); });
+    this.fadeInputs.forEach((i) => i.addEventListener('change', () => { if (i.checked && this.crop) { this.crop.fade = i.value; this._draw(); this._commit(); } }));
     this.shapeInputs.forEach((i) => i.addEventListener('change', () => {
-      if (!i.checked) return;
       const c = this.crop;
+      if (!i.checked || !c) return;
       // Keep the switch size-neutral: the rectangle is the circle's bounding square and back.
       if (i.value === 'rect' && c.shape !== 'rect') { c.w = c.h = c.r * 2; }
       if (i.value === 'circle' && c.shape === 'rect') { c.r = Math.min(c.w, c.h) / 2; }
       c.shape = i.value;
-      this._constrain();
-      this._draw();
+      this._edited();
     }));
-    this.insideInput.addEventListener('change', () => { this._constrain(); this._draw(); });
-    this.okBtn.addEventListener('click', () => {
-      this._remember(this.crop);
-      this._close({ crop: { ...this.crop }, canvas: renderCut(this.img, this.crop) });
+    this.insideInput.addEventListener('change', () => { if (this.crop) this._edited(); });
+    this.modeInputs.forEach((i) => i.addEventListener('change', () => {
+      if (!i.checked || !this.entry || i.value === this.mode) return;
+      this._flushCommit();
+      this.mode = i.value;
+      if (this.mode === 'bg') this._setActive(null, false);
+      this.hooks.setBackground(this.entry, this.mode === 'bg');
+      this._syncMode();
+    }));
+    this.addBtn.addEventListener('click', () => {
+      if (!this.img) return;
+      this._flushCommit();
+      this._setActive(null, false); // remembers the active cut's shape, size and fade for the new one
+      const item = this.hooks.addCut(this.entry, this.defaultCrop());
+      this._setActive(item);
+      this.insideInput.checked = true;
     });
-    this.cancelBtn.addEventListener('click', () => this._close(null));
-    this.root.addEventListener('keydown', (e) => { if (e.key === 'Escape') this._close(null); });
-    window.addEventListener('resize', () => { if (!this.root.hidden) { this._layout(); this._fitZoom(); this._constrain(); this._draw(); } });
+    this.okBtn.addEventListener('click', () => this._close(true));
+    this.cancelBtn.addEventListener('click', () => this._close(false));
+    // Escape keeps the changes (one Undo takes them all back); Cancel throws them away.
+    this.root.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation(); // the app's own Escape would clear the selection
+      this._close(true);
+    });
+    window.addEventListener('resize', () => { if (this.isOpen) { this._layout(); this._fitZoom(); this._constrain(); this._draw(); } });
   }
 }
