@@ -227,3 +227,20 @@ legend { color: var(--muted); font-size: 12px; }
   .tools section.collapsible.collapsed h2 { margin-bottom: 0; }
   .params > .collapsible > h3.collapse-head { padding: 4px 0; }
 }
+
+/* Help: a small [?] beside a header opens the section's help in a dialog. */
+.help-btn {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 20px; height: 20px; padding: 0; margin-left: 6px; border-radius: 50%;
+  font-size: 12px; font-weight: 700; line-height: 1; color: var(--muted); text-transform: none; letter-spacing: 0;
+}
+.help-btn:hover { color: var(--accent); }
+.help-dialog {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px 18px; width: min(520px, calc(100vw - 32px)); max-height: 85vh; overflow: auto;
+}
+.help-dialog::backdrop { background: rgba(0,0,0,.6); }
+.help-dialog h2 { margin-bottom: 8px; }
+.help-dialog p { line-height: 1.5; margin: 8px 0; }
+.help-dialog form { display: flex; justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 700px) { .help-btn { width: 26px; height: 26px; font-size: 14px; } }

@@ -63,7 +63,7 @@ function applyParams() {
   designer.guides = g;
   designer.redrawDisplay();
   preview.setParams(p);
-  $('modelDesc').textContent = MODELS[g.model].description;
+  $('help-model').content.querySelector('#modelDesc').textContent = MODELS[g.model].description;
   $('tealightFields').hidden = g.model !== 'tealight';
   $('stringlightFields').hidden = g.model !== 'stringlight';
   $('collarLabel').hidden = g.model === 'stringlight';
@@ -1211,3 +1211,17 @@ for (const box of document.querySelectorAll('.collapsible')) {
   toggle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
   sync();
 }
+
+// ---------------------------------------------------------------- help [?] buttons
+const helpDialog = $('helpDialog');
+for (const b of document.querySelectorAll('.help-btn')) {
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();   // don't fold the section whose header holds it
+    $('helpTitle').textContent = b.dataset.helpTitle;
+    $('helpBody').replaceChildren($(b.dataset.help).content.cloneNode(true));
+    helpDialog.showModal();
+  });
+}
+// Click outside the box closes it.
+helpDialog.addEventListener('click', (e) => { if (e.target === helpDialog) helpDialog.close(); });
+helpDialog.addEventListener('keydown', (e) => e.stopPropagation());   // keep app shortcuts out of it

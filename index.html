@@ -49,7 +49,7 @@
       </section>
 
       <section class="collapsible" data-collapse="closed">
-        <h2 class="collapse-head collapse-toggle">Background</h2>
+        <h2 class="collapse-head collapse-toggle">Background <button type="button" class="help-btn" data-help="help-bg" data-help-title="Background" aria-label="Help: Background" title="Help">?</button></h2>
         <div class="row">
           <div class="field" title="Background gray level: 0 is black (thickest), 255 is white (thinnest)">Gray (0–255) <span id="bgGrayField"></span></div>
           <label>Fit
@@ -64,8 +64,10 @@
         <div class="row">
           <label class="check" title="Repeat the image left/right so it covers the whole sphere when shifted"><input autocomplete="off" type="checkbox" id="bgWrap" checked> Repeat around sphere</label>
         </div>
-        <p class="hint">Drag empty space on the design to shift the background; scroll or pinch there to zoom it.</p>
-        <p class="hint">Border lines: drag the orange <b>cut</b> lines to set where the image stops (solid background colour beyond them), and the green <b>fade</b> lines to set where it starts fading into the colour. Grab a line by its square tab: cut tabs are at the left edge, fade tabs at the right.</p>
+        <template id="help-bg">
+        <p>Drag empty space on the design to shift the background; scroll or pinch there to zoom it.</p>
+        <p>Border lines: drag the orange <b>cut</b> lines to set where the image stops (solid background colour beyond them), and the green <b>fade</b> lines to set where it starts fading into the colour. Grab a line by its square tab: cut tabs are at the left edge, fade tabs at the right.</p>
+        </template>
         <div class="row">
           <button id="bgReset" class="small">Reset position</button>
           <button id="bgBandsReset" class="small">Reset border lines</button>
@@ -74,8 +76,8 @@
       </section>
 
       <section class="collapsible" data-collapse="closed">
-        <h2 class="collapse-head collapse-toggle">Scenery layers</h2>
-        <p class="hint">Sample backgrounds that loop seamlessly around the sphere. Mix and match; they sit over the background and under your circles and text.</p>
+        <h2 class="collapse-head collapse-toggle">Scenery layers <button type="button" class="help-btn" data-help="help-scenery" data-help-title="Scenery layers" aria-label="Help: Scenery layers" title="Help">?</button></h2>
+        <template id="help-scenery"><p>Sample backgrounds that loop seamlessly around the sphere. Mix and match; they sit over the background and under your circles and text.</p></template>
         <div id="sceneryLayers"></div>
       </section>
 
@@ -110,7 +112,7 @@
     <section class="workspace">
       <div class="pane design-pane collapsible" data-collapse="open">
         <div class="pane-head collapse-head">
-          <h2 class="collapse-toggle">Lithophane source</h2>
+          <h2><span class="collapse-toggle">Lithophane source</span> <button type="button" class="help-btn" data-help="help-source" data-help-title="Lithophane source" aria-label="Help: Lithophane source" title="Help">?</button></h2>
           <div class="row tight">
             <label class="check" title="Stretch items horizontally by latitude so they look round on the sphere"><input autocomplete="off" type="checkbox" id="roundOnSphere" checked> Keep shapes round-ish on sphere</label>
             <label class="check" title="Show what the printer sees"><input autocomplete="off" type="checkbox" id="grayscale"> Grayscale</label>
@@ -119,7 +121,7 @@
         <div class="design-wrap">
           <canvas id="designCanvas"></canvas>
         </div>
-        <p class="hint">The image wraps once around the sphere: the dashed vertical line faces front, the left and right edges meet at the back. The canvas covers only the printed lithophane: its top and bottom edges are where the image meets an opening or the String Light's cap. Grey bands are solid collars. Drag to move, drag the square to resize, drag the round handle to rotate (Shift snaps), mouse wheel to scale, Delete to remove. Ctrl+Click layers (here or in the list) to select several, Shift+Click in the list for a range, Ctrl+A for all; then drag or change settings for all of them together. On a touch screen, pinch a circle or text to resize and twist it, or pinch empty space to zoom the background. Long-press a layer (or press Select) to select several.</p>
+        <template id="help-source"><p>The image wraps once around the sphere: the dashed vertical line faces front, the left and right edges meet at the back. The canvas covers only the printed lithophane: its top and bottom edges are where the image meets an opening or the String Light's cap. Grey bands are solid collars. Drag to move, drag the square to resize, drag the round handle to rotate (Shift snaps), mouse wheel to scale, Delete to remove. Ctrl+Click layers (here or in the list) to select several, Shift+Click in the list for a range, Ctrl+A for all; then drag or change settings for all of them together. On a touch screen, pinch a circle or text to resize and twist it, or pinch empty space to zoom the background. Long-press a layer (or press Select) to select several.</p></template>
 
         <div id="selectionPanel" class="selection" hidden>
           <h3 id="selTitle">Selected</h3>
@@ -178,14 +180,14 @@
 
         <div class="params">
           <div class="collapsible" data-collapse="closed">
-          <h3 class="collapse-head collapse-toggle">Model</h3>
+          <h3 class="collapse-head"><span class="collapse-toggle">Model</span> <button type="button" class="help-btn" data-help="help-model" data-help-title="Model" aria-label="Help: Model" title="Help">?</button></h3>
           <label>Preset
             <select autocomplete="off" id="pModel">
               <option value="tealight">Tealight</option>
               <option value="stringlight" selected>String Light ornament</option>
             </select>
           </label>
-          <p id="modelDesc" class="hint"></p>
+          <template id="help-model"><p id="modelDesc"></p></template>
           <div class="grid" id="tealightFields">
             <label>Tealight Ø <input autocomplete="off" type="number" id="pTealightDia" value="38" min="10" max="120" step="0.5" title="Standard tealights are 38 mm; some LED ones are 39–40 mm"></label>
             <label>Clearance per side <input autocomplete="off" type="number" id="pTealightClear" value="1.0" min="0" max="5" step="0.1"></label>
@@ -232,11 +234,17 @@
     </section>
   </main>
 
+  <dialog id="helpDialog" class="help-dialog">
+    <h2 id="helpTitle"></h2>
+    <div id="helpBody"></div>
+    <form method="dialog"><button class="primary">Close</button></form>
+  </dialog>
+
   <!-- Cutter modal (circle or rectangle) -->
   <div id="cutter" class="modal" hidden tabindex="-1">
     <div class="modal-box">
-      <h2>Cut out a shape</h2>
-      <p class="hint">The cut shape stays put: drag to move the image under it, scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. New cuts start with your last shape, size and fade.</p>
+      <h2>Cut out a shape <button type="button" class="help-btn" data-help="help-cutter" data-help-title="Cut out a shape" aria-label="Help: Cut out a shape" title="Help">?</button></h2>
+      <template id="help-cutter"><p>The cut shape stays put: drag to move the image under it, scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. New cuts start with your last shape, size and fade.</p></template>
       <div class="cutter-body">
         <div class="cut-stage"><canvas id="cutCanvas"></canvas></div>
         <div class="cut-side">
