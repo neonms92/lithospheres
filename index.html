@@ -19,19 +19,21 @@
 </head>
 <body>
   <header class="topbar">
-    <h1>Lithospheres</h1>
+    <div class="title-row">
+      <h1>Lithospheres</h1>
+      <!-- the project name sits here on phones; on wider screens main.js moves it between Open and Download -->
+      <input autocomplete="off" type="text" id="projectName" class="project-name" placeholder="Project Name" aria-label="Project name" title="Project name: used for the tab title and downloaded file names" maxlength="80" spellcheck="false">
+    </div>
     <div class="actions">
       <span class="undo-redo">
         <button id="btnUndo" class="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 3.5L2.5 6.5l3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
         <button id="btnRedo" class="icon-btn" title="Redo (Ctrl+Y)" aria-label="Redo" disabled><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 6.5H6.5a3.5 3.5 0 0 0 0 7H9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
       </span>
-      <button id="btnNewProject" title="Start over with an empty design and default settings">New project</button>
-      <button id="btnOpenProject" title="Open a saved .json project">Open project</button>
-      <input autocomplete="off" type="text" id="projectName" class="project-name" placeholder="Project Name" aria-label="Project name" title="Project name: used for the tab title and downloaded file names" maxlength="80" spellcheck="false">
-      <button id="btnSaveProject" title="Save everything to a .json file">Save project</button>
-      <button id="btnExportPng" title="Download the flat design as a PNG">Download design PNG</button>
-      <button id="btnExportStl" class="primary" title="Generate a printable STL">Export STL</button>
-      <input autocomplete="off" type="file" id="projectFile" accept=".json,application/json" hidden>
+      <button id="btnNewProject" class="bar-btn" title="Start over with an empty design and default settings" aria-label="New project"><svg class="btn-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/><path d="M12 11.5v6M9 14.5h6"/></svg><span class="btn-text">New project</span></button>
+      <button id="btnOpenProject" class="bar-btn" title="Open a saved .json project" aria-label="Open project"><svg class="btn-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/><path d="M3 10.5h18"/></svg><span class="btn-text">Open project</span></button>
+      <button id="btnSaveProject" class="bar-btn" title="Download everything as a .json project file" aria-label="Download project"><span class="icon-download"><svg class="btn-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M4.5 16.5v2A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-2"/></svg></span><span class="icon-share" hidden><svg class="btn-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.2 10.8l7.6-4.1M8.2 13.2l7.6 4.1"/></svg></span><span class="btn-text">Download project</span></button>
+      <button id="btnExport" class="bar-btn primary" title="Model settings and STL export" aria-label="Export"><svg class="btn-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4z"/><path d="M4 7.4l8 4.6 8-4.6M12 12v9.2"/></svg><span class="btn-text">Export…</span></button>
+      <input autocomplete="off" type="file" id="projectFile" accept=".json,.txt,application/json,text/plain" hidden>
     </div>
   </header>
 
@@ -104,12 +106,23 @@
       <div class="pane preview-pane collapsible" data-collapse="open">
         <div class="pane-head collapse-head">
           <h2 class="collapse-toggle">Backlit preview</h2>
-          <div class="row tight">
+          <div class="row tight view-row">
+            <select autocomplete="off" id="pModel" title="Model preset">
+              <option value="tealight">Tealight</option>
+              <option value="stringlight" selected>String Light ornament</option>
+            </select>
             <select autocomplete="off" id="viewMode" title="Preview view">
               <option value="backlit">Backlit</option>
               <option value="model">Model</option>
               <option value="section">Cut-away</option>
             </select>
+          </div>
+          <div class="row tight size-row">
+            <label class="inline" title="Outside diameter of the sphere">Sphere Ø <input autocomplete="off" type="number" id="pDiameter" value="80" min="30" max="400" step="1"> mm</label>
+            <label class="inline" id="openingLabel" title="Diameter of the hook ring's hole, where the two hinged hooks print flat (20 mm or more); a bigger opening makes bigger hooks">Opening Ø <input autocomplete="off" type="number" id="pOpening" value="20" min="8" max="60" step="0.5"> mm</label>
+            <label class="inline" id="topOpeningLabel" title="Hole in the top of the tealight sphere (0 for none)" hidden>Top opening Ø <input autocomplete="off" type="number" id="pTop" value="0" min="0" max="400" step="1"> mm</label>
+          </div>
+          <div class="row tight">
             <span id="lightingControls" class="lighting-controls">
               <input autocomplete="off" type="color" id="pLightColor" value="#37aae1" title="Light color">
               <span class="lbl" title="Brightness">Brightness <input autocomplete="off" type="range" class="slider-box" id="pExposure" min="0.2" max="4" step="0.05" value="1.2"></span>
@@ -122,61 +135,59 @@
         </div>
         <div id="preview3d" class="preview3d"></div>
 
-        <div class="params">
-          <div class="collapsible" data-collapse="closed">
-          <h3 class="collapse-head"><span class="collapse-toggle">Model</span> <button type="button" class="help-btn" data-help="help-model" data-help-title="Model" aria-label="Help: Model" title="Help">?</button></h3>
-          <label>Preset
-            <select autocomplete="off" id="pModel">
-              <option value="tealight">Tealight</option>
-              <option value="stringlight" selected>String Light ornament</option>
-            </select>
-          </label>
-          <template id="help-model"><p id="modelDesc"></p></template>
-          <div class="grid" id="tealightFields">
-            <label>Tealight Ø <input autocomplete="off" type="number" id="pTealightDia" value="38" min="10" max="120" step="0.5" title="Standard tealights are 38 mm; some LED ones are 39–40 mm"></label>
-            <label>Clearance per side <input autocomplete="off" type="number" id="pTealightClear" value="1.0" min="0" max="5" step="0.1"></label>
-            <label>Top opening Ø <input autocomplete="off" type="number" id="pTop" value="0" min="0" max="400" step="1"></label>
-          </div>
-          <div class="grid" id="stringlightFields" hidden>
-            <label title="Depth of the spinning hook ring; the neck bore matches it">Hook ring depth <input autocomplete="off" type="number" id="pRingDepth" value="4" min="3" max="12" step="0.5"></label>
-            <label title="Diameter of the hook ring's hole, where the two hinged hooks print flat (20 mm or more); a bigger opening makes bigger hooks">Opening Ø <input autocomplete="off" type="number" id="pOpening" value="20" min="8" max="60" step="0.5"></label>
-            <label title="Steepest overhang allowed when printed neck-down, measured from vertical (slicer convention). Sets where the teardrop cap leaves the sphere">Printer Max Overhang (° from vertical) <input autocomplete="off" type="number" id="pOverhang" value="60" min="20" max="80" step="1"></label>
-            <label title="Clearance between the spinning ring and the neck">Print-in-place gap <input autocomplete="off" type="number" id="pGap" value="0.6" min="0.15" max="1" step="0.05"></label>
-          </div>
-          <p id="modelInfo" class="hint"></p>
-          </div>
-
-          <div class="collapsible" data-collapse="closed">
-          <h3 class="collapse-head collapse-toggle">Print parameters <span class="hint">(mm)</span></h3>
-          <div class="grid">
-            <label>Sphere diameter <input autocomplete="off" type="number" id="pDiameter" value="80" min="30" max="400" step="1"></label>
-            <label>Min thickness <input autocomplete="off" type="number" id="pTMin" value="0.8" min="0.2" max="10" step="0.1"></label>
-            <label>Max thickness <input autocomplete="off" type="number" id="pTMax" value="3.0" min="0.4" max="20" step="0.1"></label>
-            <label id="collarLabel" title="Full-thickness band next to openings, for strength">Solid collar width <input autocomplete="off" type="number" id="pCollar" value="3" min="0" max="50" step="0.5"></label>
-            <label>Relief side
-              <select autocomplete="off" id="pRelief">
-                <option value="inside">Inside (smooth outside)</option>
-                <option value="outside">Outside (smooth inside)</option>
-                <option value="shared">Shared (half on each side)</option>
-                <option value="dynamic" selected>Dynamic (inside at the print's bottom, outside at its top)</option>
-              </select>
-            </label>
-            <label>Contrast curve (gamma) <input autocomplete="off" type="number" id="pGamma" value="1.0" min="0.2" max="4" step="0.1"></label>
-            <label>STL mesh detail
-              <select autocomplete="off" id="pResolution">
-                <option value="0.8">Draft (0.8 mm)</option>
-                <option value="0.5">Normal (0.5 mm)</option>
-                <option value="0.35" selected>Fine (0.35 mm)</option>
-                <option value="0.25">Extra fine (0.25 mm, big file)</option>
-              </select>
-            </label>
-          </div>
-          <p id="stlStatus" class="hint"></p>
-          </div>
-        </div>
       </div>
     </section>
   </main>
+
+  <!-- Export: the model settings that aren't above the preview, and the STL download -->
+  <dialog id="exportDialog" class="export-dialog">
+    <h2>Export <button type="button" class="help-btn" data-help="help-model" data-help-title="Model" aria-label="Help: Model" title="Help">?</button></h2>
+    <template id="help-model"><p id="modelDesc"></p></template>
+    <div class="params">
+      <h3 id="modelHeading">Model</h3>
+      <div class="grid" id="tealightFields">
+        <label>Tealight Ø <input autocomplete="off" type="number" id="pTealightDia" value="38" min="10" max="120" step="0.5" title="Standard tealights are 38 mm; some LED ones are 39–40 mm"></label>
+        <label>Clearance per side <input autocomplete="off" type="number" id="pTealightClear" value="1.0" min="0" max="5" step="0.1"></label>
+      </div>
+      <div class="grid" id="stringlightFields" hidden>
+        <label title="Depth of the spinning hook ring; the neck bore matches it">Hook ring depth <input autocomplete="off" type="number" id="pRingDepth" value="4" min="3" max="12" step="0.5"></label>
+        <label title="Steepest overhang allowed when printed neck-down, measured from vertical (slicer convention). Sets where the teardrop cap leaves the sphere">Printer Max Overhang (° from vertical) <input autocomplete="off" type="number" id="pOverhang" value="60" min="20" max="80" step="1"></label>
+        <label title="Clearance between the spinning ring and the neck">Print-in-place gap <input autocomplete="off" type="number" id="pGap" value="0.4" min="0.15" max="1" step="0.05"></label>
+      </div>
+      <p id="modelInfo" class="hint"></p>
+      <h3>Print parameters <span class="hint">(mm)</span></h3>
+      <div class="grid">
+        <label>Min thickness <input autocomplete="off" type="number" id="pTMin" value="0.8" min="0.2" max="10" step="0.1"></label>
+        <label>Max thickness <input autocomplete="off" type="number" id="pTMax" value="3.0" min="0.4" max="20" step="0.1"></label>
+        <label id="collarLabel" title="Full-thickness band next to openings, for strength">Solid collar width <input autocomplete="off" type="number" id="pCollar" value="3" min="0" max="50" step="0.5"></label>
+        <label>Contrast curve (gamma) <input autocomplete="off" type="number" id="pGamma" value="1.0" min="0.2" max="4" step="0.1"></label>
+        <label class="wide">Relief side
+          <select autocomplete="off" id="pRelief">
+            <option value="inside">Inside (smooth outside)</option>
+            <option value="outside">Outside (smooth inside)</option>
+            <option value="shared">Shared (half on each side)</option>
+            <option value="dynamic" selected>Dynamic (inside at the print's bottom, outside at its top)</option>
+          </select>
+        </label>
+        <label class="wide">STL mesh detail
+          <select autocomplete="off" id="pResolution">
+            <option value="0.8">Draft (0.8 mm)</option>
+            <option value="0.5">Normal (0.5 mm)</option>
+            <option value="0.35" selected>Fine (0.35 mm)</option>
+            <option value="0.25">Extra fine (0.25 mm, big file)</option>
+          </select>
+        </label>
+      </div>
+      <p id="stlStatus" class="hint"></p>
+    </div>
+    <div class="row dialog-actions">
+      <button type="button" id="btnResetModel" class="reset-model" title="Put every setting in this dialog back to its default">Reset model parameters</button>
+      <button type="button" id="exportClose">Close</button>
+      <button type="button" id="btnExportStl" class="primary" title="Generate a printable STL">Export STL</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <dialog id="helpDialog" class="help-dialog">
     <h2 id="helpTitle"></h2>

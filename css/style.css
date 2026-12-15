@@ -32,6 +32,11 @@ h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .topbar h1 span { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 6px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .topbar .actions .project-name { width: 180px; }
+.title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.bar-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.bar-btn .btn-icon { display: none; }
+.bar-btn > span:not(.btn-text) { display: contents; }
+.bar-btn > span[hidden] { display: none !important; }
 
 button, .file-btn span {
   font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
@@ -78,7 +83,35 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
 .preview3d { width: 100%; aspect-ratio: 1 / 1; border-radius: 6px; overflow: hidden; background: #0b0d12; }
 .preview3d canvas { width: 100% !important; height: 100% !important; display: block; touch-action: none; }
 
-.params .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0 10px; }
+.params .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0 10px; align-items: end; }
+.params .grid label.wide { grid-column: 1 / -1; }
+
+/* Preview header: preset + view, then sphere / opening size, then lighting and camera. */
+.preview-pane .pane-head { flex-direction: column; align-items: stretch; }
+.preview-pane .pane-head > .row { align-items: center; }
+.view-row select { flex: 1 1 140px; width: auto; min-width: 0; }
+.size-row label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; flex: 0 0 auto; color: var(--muted); }
+.size-row label.inline input { width: 72px; padding: 4px 6px; }
+
+/* Export dialog */
+.export-dialog {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px 18px; width: min(620px, calc(100vw - 32px)); max-height: 90vh; overflow: auto;
+}
+.export-dialog::backdrop { background: rgba(0,0,0,.6); }
+.export-dialog > h2 { display: flex; align-items: center; margin-bottom: 4px; }
+.export-dialog h3 { margin: 14px 0 4px; }
+.export-dialog .reset-model { margin-right: auto; }
+#stlStatus:empty { display: none; }
+
+/* Messages (pasted images, export results, errors) */
+.toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 30;
+  width: max-content; max-width: min(560px, calc(100vw - 24px)); padding: 10px 14px; border-radius: 10px;
+  background: var(--panel-2); border: 1px solid var(--accent); color: var(--text);
+  box-shadow: 0 6px 20px rgba(0,0,0,.5); font-size: 13px; line-height: 1.4; transition: opacity .4s; cursor: pointer;
+}
+.toast.fade { opacity: 0; }
 
 .library { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 8px; }
 .thumb { position: relative; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #000; cursor: pointer; }
@@ -151,6 +184,7 @@ legend { color: var(--muted); font-size: 12px; }
 }
 @media (max-width: 800px) {
   .layout { grid-template-columns: 1fr; }
+  .topbar { position: sticky; top: 0; z-index: 8; } /* the page scrolls as one column: keep the bars in view */
 }
 
 .layer-card { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 6px 0; background: var(--panel-2); }
@@ -187,11 +221,22 @@ legend { color: var(--muted); font-size: 12px; }
 /* ---------------------------------------------------------------- phones */
 @media (max-width: 700px) {
   html, body { font-size: 15px; }
-  .topbar { padding: 8px 10px; gap: 8px; }
+  /* Title bar (title + project name) and the icon button bar stay at the top while the page scrolls. */
+  .topbar { position: sticky; top: 0; z-index: 8; padding: 8px 10px; gap: 8px; flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+  .topbar h1 { flex: none; }
   .topbar h1 span { display: none; }
-  .topbar .actions .project-name { flex: 1 1 140px; width: auto; }
-  .actions { width: 100%; gap: 6px; }
-  .actions button { flex: 1 1 auto; padding: 8px 8px; font-size: 13px; }
+  .title-row .project-name { flex: 1 1 auto; width: auto; min-width: 0; }
+  .actions { width: 100%; gap: 6px; flex-wrap: nowrap; }
+  .actions .undo-redo { margin-right: 0; gap: 6px; }
+  .actions button { flex: 1 1 0; min-width: 0; padding: 8px 6px; font-size: 13px; }
+  .actions .undo-redo { flex: 2 1 0; }
+  .actions .undo-redo button { flex: 1 1 0; }
+  .bar-btn .btn-text { display: none; }
+  .bar-btn .btn-icon { display: block; }
+  .export-dialog { padding: 12px; width: calc(100vw - 16px); max-height: 96dvh; }
+  .export-dialog .params .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .export-dialog .dialog-actions button { flex: 1 1 auto; }
+  .export-dialog .reset-model { flex-basis: 100% !important; }
   /* One column, top to bottom: Images (with Add Text), source, preview. */
   .layout { display: flex; flex-direction: column; padding: 8px; gap: 8px; min-height: 0; }
   .workspace { gap: 8px; }
