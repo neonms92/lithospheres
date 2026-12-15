@@ -1,6 +1,6 @@
 // Checks the sphere warp used by "Keep shapes round-ish on sphere".
 // Run with: node tests/spherewarp.test.mjs
-import { frameAt, planeToCanvas, canvasToPlane, capBounds, itemBounds } from '../js/spherewarp.js';
+import { frameAt, planeToCanvas, canvasToPlane, capBounds, itemBounds, warpRaster } from '../js/spherewarp.js';
 
 const W = 2048, H = 1024, R = H / Math.PI;
 let fails = 0;
@@ -43,6 +43,56 @@ const eq = frameAt(W, H, 1024, 512);
 const up = planeToCanvas(eq, 0, -10), right = planeToCanvas(eq, 10, 0);
 ok(Math.abs(up[0] - 1024) < 1e-9 && Math.abs(up[1] - 502) < 1e-9, `up at equator ${up}`);
 ok(Math.abs(right[0] - 1034) < 1e-3 && Math.abs(right[1] - 512) < 1e-9, `right at equator ${right}`);
+
+// Text lies on a band: its baseline follows a great circle and every point sits |ly| px off it,
+// so long lines keep their height all the way to the ends instead of pinching.
+for (const [x0, y0, rot] of [[1099, 401, 0], [300, 150, 25], [1800, 900, -70], [1024, 30, 0]]) {
+  const f = frameAt(W, H, x0, y0, { band: rot });
+  const a = (rot * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+  const at = (lx, ly) => planeToCanvas(f, lx * ca - ly * sa, lx * sa + ly * ca);
+  for (const lx of [0, 150, -400, 700, -950]) {
+    for (const ly of [0, -60, 90]) {
+      const p = at(lx, ly);
+      const [bx, by] = canvasToPlane(f, ...p);
+      const ex = lx * ca - ly * sa, ey = lx * sa + ly * ca;
+      ok(Math.hypot(bx - ex, by - ey) < 1e-6, `band round trip at ${x0},${y0},${rot}: ${lx},${ly}`);
+    }
+    // The baseline keeps its length, and top-to-bottom height stays the same along the line.
+    ok(Math.abs(surfaceDist(at(0, 0), at(lx, 0)) - Math.min(Math.abs(lx), Math.PI * R)) < 1e-6, `band baseline length ${lx}`);
+    ok(Math.abs(surfaceDist(at(lx, -60), at(lx, 90)) - 150) < 1e-6, `band height at ${lx} (${x0},${y0},${rot})`);
+  }
+}
+
+// A long warped stripe (the user's 2000 px line of text) keeps its thickness at its ends, and the
+// seam behind the sphere doesn't smear stray pixels into the picture.
+globalThis.ImageData ||= class { constructor(w, h) { this.width = w; this.height = h; this.data = new Uint8ClampedArray(w * h * 4); } };
+{
+  const sw = 2000, sh = 60, src = new ImageData(sw, sh);
+  src.data.fill(255);
+  const f = frameAt(W, H, 1099, 401, { band: 0 });
+  const { image, x, y } = warpRaster(f, src, 0);
+  let stray = 0;
+  const thick = (lx) => {
+    // Count covered pixels along the canvas column through the baseline point at lx.
+    const [cx] = planeToCanvas(f, lx, 0);
+    let i = Math.round(cx - x); i = ((i % W) + W) % W;
+    if (i >= image.width) return -1;
+    let n = 0;
+    for (let j = 0; j < image.height; j++) n += image.data[(j * image.width + i) * 4 + 3] > 127;
+    return n;
+  };
+  for (let j = 0; j < image.height; j++) {
+    for (let i = 0; i < image.width; i++) {
+      if (image.data[(j * image.width + i) * 4 + 3] < 128) continue;
+      const [bx, by] = canvasToPlane(f, x + i + 0.5, y + j + 0.5);
+      if (Math.abs(bx) > sw / 2 + 2 || Math.abs(by) > sh / 2 + 2) stray++;
+    }
+  }
+  ok(stray === 0, `warped stripe has ${stray} stray pixels`);
+  const mid = thick(0), end = thick(900);
+  // Vertical extent on the canvas grows a little away from the centre (the band tilts), never shrinks.
+  ok(Math.abs(mid - 60) <= 2 && end >= mid - 2, `stripe thickness mid ${mid} end ${end}`);
+}
 
 console.log(fails ? `${fails} failures` : 'spherewarp ok');
 process.exit(fails ? 1 : 0);

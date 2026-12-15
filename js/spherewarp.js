@@ -7,33 +7,64 @@
 // the centre in direction `a` on the sphere (an azimuthal-equidistant projection). Round stays
 // round and text keeps its proportions at any latitude, right up to the poles.
 //
-// Local item coordinates here are unrotated tangent-plane px: +x east, +y south (down the canvas).
+// Text is laid on a band instead (frameAt's `band` option): its baseline runs along the great
+// circle through the centre in the text's direction, and each point sits its `ly` px straight off
+// that line (a transverse equidistant, or Cassini, mapping). The top and bottom edges then stay a
+// constant distance from the baseline, like lettering on a ribbon wrapped round the sphere. With
+// the sticker mapping a long line pinches towards its ends: lines parallel to the baseline become
+// great circles that all head for the point opposite the centre, so the text gets thinner the
+// further it reaches (about 0.64x at a quarter of the way round, nothing at halfway).
+//
+// Local item coordinates here are tangent-plane px with the item's rotation applied (unrotated
+// in the sense of the canvas axes): +x east, +y south (down the canvas).
 
 const EPS = 1e-6;
 
-/** Tangent frame at an item centre: unit vectors to the centre (c), east (e) and north (n). */
-export function frameAt(W, H, x0, y0) {
+/**
+ * Tangent frame at an item centre: unit vectors to the centre (c), east (e) and north (n).
+ * With `band` set to the item's rotation (degrees clockwise) the item is laid as a band along
+ * its own x axis (for text) instead of as a flat sticker; t is then the baseline direction and
+ * s the direction straight down off it, both on the surface at the centre.
+ */
+export function frameAt(W, H, x0, y0, { band = null } = {}) {
   const lon = (x0 / W) * 2 * Math.PI;
   const col = Math.min(Math.max((y0 / H) * Math.PI, EPS), Math.PI - EPS); // keep a frame at the poles
   const sl = Math.sin(lon), cl = Math.cos(lon), st = Math.sin(col), ct = Math.cos(col);
-  return {
+  const f = {
     W, H, x0, lon, col, R: H / Math.PI,
     c: [st * cl, st * sl, ct],
     e: [-sl, cl, 0],
     n: [-ct * cl, -ct * sl, st],
+    band: band != null,
   };
+  if (f.band) {
+    const a = (band * Math.PI) / 180;
+    f.ca = Math.cos(a); f.sa = Math.sin(a);
+    // Local +x (cos a, sin a) and +y (-sin a, cos a) as surface directions (plane y is south).
+    f.t = [0, 1, 2].map((i) => f.ca * f.e[i] - f.sa * f.n[i]);
+    f.s = [0, 1, 2].map((i) => -f.sa * f.e[i] - f.ca * f.n[i]);
+  }
+  return f;
+}
+
+/** Tangent-plane offset (px) → unit vector on the sphere. */
+function planeToPoint(f, lx, ly) {
+  if (f.band) {
+    // Along the baseline's great circle by bx, then straight off it by by.
+    const bx = lx * f.ca + ly * f.sa, by = -lx * f.sa + ly * f.ca;
+    const u = bx / f.R, v = by / f.R, cu = Math.cos(u), su = Math.sin(u), cv = Math.cos(v), sv = Math.sin(v);
+    return [0, 1, 2].map((i) => cv * (cu * f.c[i] + su * f.t[i]) + sv * f.s[i]);
+  }
+  const d = Math.hypot(lx, ly);
+  if (d <= EPS) return f.c;
+  const ang = d / f.R, s = Math.sin(ang) / d, k = Math.cos(ang);
+  // Direction on the surface: east * lx + north * (-ly).
+  return [0, 1, 2].map((i) => k * f.c[i] + s * (lx * f.e[i] - ly * f.n[i]));
 }
 
 /** Tangent-plane offset (px, unrotated) → canvas point. x is unwrapped to lie near `nearX` (default the centre). */
 export function planeToCanvas(f, lx, ly, nearX = f.x0) {
-  const d = Math.hypot(lx, ly);
-  const ang = d / f.R;
-  let p = f.c;
-  if (d > EPS) {
-    const s = Math.sin(ang) / d, k = Math.cos(ang);
-    // Direction on the surface: east * lx + north * (-ly).
-    p = [0, 1, 2].map((i) => k * f.c[i] + s * (lx * f.e[i] - ly * f.n[i]));
-  }
+  const p = planeToPoint(f, lx, ly);
   const col = Math.acos(Math.min(Math.max(p[2], -1), 1));
   let x = (Math.atan2(p[1], p[0]) / (2 * Math.PI)) * f.W;
   x += Math.round((nearX - x) / f.W) * f.W;
@@ -45,16 +76,29 @@ export function canvasToPlane(f, px, py) {
   const lon = (px / f.W) * 2 * Math.PI, col = (py / f.H) * Math.PI;
   const st = Math.sin(col);
   const p = [st * Math.cos(lon), st * Math.sin(lon), Math.cos(col)];
-  return planeOf(f, p[0], p[1], p[2]);
+  const out = [0, 0];
+  planeOf(f, p[0], p[1], p[2], out);
+  return out;
 }
 
-function planeOf(f, px, py, pz) {
+/** Unit vector on the sphere → tangent-plane offset (px), written into `out`. */
+function planeOf(f, px, py, pz, out) {
   const { c, e, n, R } = f;
+  if (f.band) {
+    const { t, s } = f;
+    const sv = px * s[0] + py * s[1] + pz * s[2];
+    const by = R * Math.asin(sv > 1 ? 1 : sv < -1 ? -1 : sv);
+    const bx = R * Math.atan2(px * t[0] + py * t[1] + pz * t[2], px * c[0] + py * c[1] + pz * c[2]);
+    out[0] = bx * f.ca - by * f.sa;
+    out[1] = bx * f.sa + by * f.ca;
+    return;
+  }
   const cosA = Math.min(Math.max(px * c[0] + py * c[1] + pz * c[2], -1), 1);
   const ang = Math.acos(cosA);
   const sinA = Math.sin(ang);
   const k = sinA > EPS ? (R * ang) / sinA : R;
-  return [k * (px * e[0] + py * e[1]), -k * (px * n[0] + py * n[1] + pz * n[2])];
+  out[0] = k * (px * e[0] + py * e[1]);
+  out[1] = -k * (px * n[0] + py * n[1] + pz * n[2]);
 }
 
 /**
@@ -81,7 +125,8 @@ export function itemBounds(f, hw, hh, rotDeg) {
   const north = canvasToPlane(f, f.x0, 0), south = canvasToPlane(f, f.x0, f.H);
   if (inside(...north) || inside(...south)) return capBounds(f, Math.hypot(hw, hh));
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, prev = f.x0;
-  const N = 24, corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+  // Sample each edge every ~16 px so long curved edges don't bulge past the box.
+  const N = Math.max(24, Math.ceil((2 * Math.max(hw, hh)) / 16)), corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
   for (let k = 0; k < 4; k++) {
     const [ax, ay] = corners[k], [bx, by] = corners[(k + 1) % 4];
     for (let i = 0; i < N; i++) {
@@ -114,19 +159,12 @@ export function warpRaster(f, src, rotDeg) {
     const lon = ((b.x + i + 0.5) / f.W) * 2 * Math.PI;
     cosLon[i] = Math.cos(lon); sinLon[i] = Math.sin(lon);
   }
-  const { c, e, n, R } = f;
   // Exact tangent-plane offset of output pixel (i, j). It changes smoothly across the canvas (even
   // over a pole), so it is computed on a coarse grid and interpolated in between.
   const exact = (i, j, outXY) => {
     const col = ((b.y + j + 0.5) / f.H) * Math.PI;
-    const st = Math.sin(col), ct = Math.cos(col);
-    const px = st * cosLon[i], py = st * sinLon[i];
-    const cosA = px * c[0] + py * c[1] + ct * c[2];
-    const ang = Math.acos(cosA > 1 ? 1 : cosA < -1 ? -1 : cosA);
-    const sinA = Math.sin(ang);
-    const k = sinA > EPS ? (R * ang) / sinA : R;
-    outXY[0] = k * (px * e[0] + py * e[1]);
-    outXY[1] = -k * (px * n[0] + py * n[1] + ct * n[2]);
+    const st = Math.sin(col);
+    planeOf(f, st * cosLon[i], st * sinLon[i], Math.cos(col), outXY);
   };
   const STEP = 4;
   const gw = Math.ceil((b.w - 1) / STEP) + 1, gh = Math.ceil((b.h - 1) / STEP) + 1;
@@ -135,6 +173,17 @@ export function warpRaster(f, src, rotDeg) {
     for (let p = 0; p < gw; p++) {
       exact(Math.min(p * STEP, b.w - 1), Math.min(q * STEP, b.h - 1), tmp);
       gx[q * gw + p] = tmp[0]; gy[q * gw + p] = tmp[1];
+    }
+  }
+  // The offset jumps where it wraps round the back of the sphere (opposite the centre). Grid cells
+  // across that jump would interpolate nonsense, so their pixels are computed exactly instead.
+  const jumpy = new Uint8Array(gw * gh);
+  for (let q = 0; q + 1 < gh; q++) {
+    for (let p = 0; p + 1 < gw; p++) {
+      const k = [q * gw + p, q * gw + p + 1, (q + 1) * gw + p, (q + 1) * gw + p + 1];
+      let jump = 0;
+      for (const m of k) for (const o of k) jump = Math.max(jump, Math.abs(gx[m] - gx[o]) + Math.abs(gy[m] - gy[o]));
+      if (jump > STEP * 8) jumpy[q * gw + p] = 1;
     }
   }
   for (let j = 0; j < b.h; j++) {
@@ -146,8 +195,12 @@ export function warpRaster(f, src, rotDeg) {
       const ix0 = p0 * STEP, ix1 = Math.min(p1 * STEP, b.w - 1);
       const tu = ix1 > ix0 ? (i - ix0) / (ix1 - ix0) : 0;
       const a00 = q0 * gw + p0, a01 = q0 * gw + p1, a10 = q1 * gw + p0, a11 = q1 * gw + p1;
-      const dx = (gx[a00] * (1 - tu) + gx[a01] * tu) * (1 - tv) + (gx[a10] * (1 - tu) + gx[a11] * tu) * tv;
-      const dy = (gy[a00] * (1 - tu) + gy[a01] * tu) * (1 - tv) + (gy[a10] * (1 - tu) + gy[a11] * tu) * tv;
+      let dx, dy;
+      if (jumpy[a00]) { exact(i, j, tmp); dx = tmp[0]; dy = tmp[1]; }
+      else {
+        dx = (gx[a00] * (1 - tu) + gx[a01] * tu) * (1 - tv) + (gx[a10] * (1 - tu) + gx[a11] * tu) * tv;
+        dy = (gy[a00] * (1 - tu) + gy[a01] * tu) * (1 - tv) + (gy[a10] * (1 - tu) + gy[a11] * tu) * tv;
+      }
       // Undo the rotation, then sample the flat item (bilinear, premultiplied).
       const u = dx * ca - dy * sa + hw - 0.5, v = dx * sa + dy * ca + hh - 0.5;
       if (u <= -1 || v <= -1 || u >= sw || v >= sh) continue;
