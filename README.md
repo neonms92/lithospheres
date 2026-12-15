@@ -24,7 +24,7 @@ A browser-only designer for 3D-printable **lithophane spheres**. Everything runs
 
 ### How the design maps onto the sphere
 
-The design canvas wraps once around the sphere (the centre faces front, the left/right edges meet at the back) and covers only the printed lithophane band top to bottom: openings and the String Light cap are not on the canvas. Circles, text, the sun, stars, clouds and snowflakes are laid flat on the sphere at their centre (an inverse azimuthal warp), so they keep their true shape at any latitude. Text is laid along a band instead: its baseline follows a great circle and its height stays the same all along, so long lines don't pinch towards their ends. Brighter pixels print thinner (more light), darker pixels print thicker.
+The design canvas wraps once around the sphere (the centre faces front, the left/right edges meet at the back) and covers only the printed lithophane band top to bottom: openings and the String Light cap are not on the canvas. Circles, text, the sun, stars, clouds and snowflakes are laid flat on the sphere at their centre (an inverse azimuthal warp), so they keep their true shape at any latitude. Text is laid along a band instead: its baseline follows a great circle and its height stays the same all along, so long lines don't pinch towards their ends. A text layer's Bend setting hinges that band about its centre: the middle stays put while both ends swing up (+) or down (−); at the right bend it follows a line of latitude. Brighter pixels print thinner (more light), darker pixels print thicker.
 
 ## Running locally
 
