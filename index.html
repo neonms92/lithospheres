@@ -39,7 +39,8 @@
     <!-- Left: tools -->
     <aside class="panel tools">
       <section class="collapsible" data-collapse="open">
-        <h2 class="collapse-head collapse-toggle">Images</h2>
+        <h2 class="collapse-head"><span class="collapse-toggle">Images</span> <button type="button" class="help-btn" data-help="help-images" data-help-title="Images" aria-label="Help: Images" title="Help">?</button></h2>
+        <template id="help-images"><p>Click an image to open it: cut circles and rectangles out of it, or switch it to <b>Background</b> to wrap it around the whole sphere. Only one image can be the background at a time.</p><p>The <b>Background</b> tile sets the background gray and the scenery layers while no image is the background. Upload Background Image… in its dialog uploads an image and makes it the background.</p></template>
         <label class="file-btn">
           <input autocomplete="off" type="file" id="imageUpload" accept="image/*" multiple hidden>
           <span id="uploadLabel">Upload Images (or Paste anywhere)…</span>
@@ -49,38 +50,6 @@
         <button id="btnAddText" class="add-text" title="Add a text layer; select it to change the words, font and colours">Add Text</button>
       </section>
 
-      <section class="collapsible" data-collapse="closed">
-        <h2 class="collapse-head collapse-toggle">Background <button type="button" class="help-btn" data-help="help-bg" data-help-title="Background" aria-label="Help: Background" title="Help">?</button></h2>
-        <div class="row">
-          <div class="field" title="Background gray level: 0 is black (thickest), 255 is white (thinnest)">Gray (0–255) <span id="bgGrayField"></span></div>
-          <label>Fit
-            <select autocomplete="off" id="bgFit">
-              <option value="cover">Cover</option>
-              <option value="contain">Contain</option>
-              <option value="stretch">Stretch</option>
-            </select>
-          </label>
-        </div>
-        <label>Zoom <input autocomplete="off" type="range" id="bgZoom" min="0.1" max="5" step="0.01" value="1"></label>
-        <div class="row">
-          <label class="check" title="Repeat the image left/right so it covers the whole sphere when shifted"><input autocomplete="off" type="checkbox" id="bgWrap" checked> Repeat around sphere</label>
-        </div>
-        <template id="help-bg">
-        <p>Drag empty space on the design to shift the background; scroll or pinch there to zoom it.</p>
-        <p>Border lines: drag the orange <b>cut</b> lines to set where the image stops (solid background colour beyond them), and the green <b>fade</b> lines to set where it starts fading into the colour. Grab a line by its square tab: cut tabs are at the left edge, fade tabs at the right.</p>
-        </template>
-        <div class="row">
-          <button id="bgReset" class="small">Reset position</button>
-          <button id="bgBandsReset" class="small">Reset border lines</button>
-          <button id="bgClear" class="small">Remove background image</button>
-        </div>
-      </section>
-
-      <section class="collapsible" data-collapse="closed">
-        <h2 class="collapse-head collapse-toggle">Scenery layers <button type="button" class="help-btn" data-help="help-scenery" data-help-title="Scenery layers" aria-label="Help: Scenery layers" title="Help">?</button></h2>
-        <template id="help-scenery"><p>Sample backgrounds that loop seamlessly around the sphere. Mix and match; they sit over the background and under your circles and text.</p></template>
-        <div id="sceneryLayers"></div>
-      </section>
     </aside>
 
     <!-- Centre: design + preview -->
@@ -234,33 +203,79 @@
     </div>
   </dialog>
 
-  <!-- Cutter modal (circle or rectangle) -->
+  <!-- Image dialog: every cut-out made from one image, or its background settings -->
   <div id="cutter" class="modal" hidden tabindex="-1">
     <div class="modal-box">
-      <h2>Cut out a shape <button type="button" class="help-btn" data-help="help-cutter" data-help-title="Cut out a shape" aria-label="Help: Cut out a shape" title="Help">?</button></h2>
-      <template id="help-cutter"><p>The cut shape stays put: drag to move the image under it, scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. While “Stay inside the image” is on, the cut can't go past the image's edge; turn it off to include empty space. New cuts start with your last shape, size and fade.</p></template>
+      <h2><span id="imgDlgTitle">Image</span> <button type="button" class="help-btn" data-help="help-cutter" data-help-title="Image" aria-label="Help: Image" title="Help">?</button></h2>
+      <template id="help-cutter"><p>Choose <b>Cut-outs</b> to cut circles and rectangles out of this image, or <b>Background</b> to wrap the whole image around the sphere.</p><p>Every cut-out made from the image is listed and outlined on it: pick one (in the list or on the image) to edit it. The active cut-out is blue and stays put while you drag to move the image under it and scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. Pick it again to see the whole image. While “Stay inside the image” is on, the cut can't go past the image's edge. New cuts start with your last shape, size and fade.</p><p>Changes show on the design straight away. <b>Cancel</b> undoes everything done since the dialog opened.</p></template>
       <div class="cutter-body">
         <div class="cut-stage"><canvas id="cutCanvas"></canvas></div>
         <div class="cut-side">
-          <canvas id="cutPreview" width="200" height="200"></canvas>
-          <fieldset>
-            <legend>Shape</legend>
-            <label class="check"><input autocomplete="off" type="radio" name="cutShape" value="circle" checked> Circle</label>
-            <label class="check"><input autocomplete="off" type="radio" name="cutShape" value="rect"> Rectangle</label>
-          </fieldset>
-          <fieldset>
-            <legend>Border fade</legend>
-            <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="black" checked> Fade to black</label>
-            <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="white"> Fade to white</label>
-            <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="none"> Hard edge</label>
-          </fieldset>
-          <label class="check" title="Keep the whole cut inside the image, so it never takes in the empty space past the image's edge"><input autocomplete="off" type="checkbox" id="cutInside" checked> Stay inside the image</label>
-          <label>Fade width <output id="cutFeatherOut"></output>
-            <input autocomplete="off" type="range" id="cutFeather" min="0" max="60" value="25">
-          </label>
-          <div class="row">
-            <button id="cutCancel">Cancel</button>
-            <button id="cutOk" class="primary">Add cut-out to design</button>
+          <div id="imgModeSeg" class="seg" role="radiogroup" aria-label="Use this image for">
+            <label><input autocomplete="off" type="radio" name="imgMode" value="cut" checked><span>Cut-outs</span></label>
+            <label><input autocomplete="off" type="radio" name="imgMode" value="bg"><span>Background</span></label>
+          </div>
+
+          <div id="cutPanel">
+            <ol id="cutList" class="cut-list"></ol>
+            <button type="button" id="cutAdd" class="small add-cut">+ Add cut-out</button>
+            <div id="cutOptions" class="cut-options" hidden>
+              <canvas id="cutPreview" width="200" height="200"></canvas>
+              <fieldset>
+                <legend>Shape</legend>
+                <label class="check"><input autocomplete="off" type="radio" name="cutShape" value="circle" checked> Circle</label>
+                <label class="check"><input autocomplete="off" type="radio" name="cutShape" value="rect"> Rectangle</label>
+              </fieldset>
+              <fieldset>
+                <legend>Border fade</legend>
+                <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="black" checked> Fade to black</label>
+                <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="white"> Fade to white</label>
+                <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="none"> Hard edge</label>
+              </fieldset>
+              <label class="check" title="Keep the whole cut inside the image, so it never takes in the empty space past the image's edge"><input autocomplete="off" type="checkbox" id="cutInside" checked> Stay inside the image</label>
+              <label>Fade width <output id="cutFeatherOut"></output>
+                <input autocomplete="off" type="range" id="cutFeather" min="0" max="60" value="25">
+              </label>
+            </div>
+          </div>
+
+          <div id="bgPanel" hidden>
+            <h3>Background <button type="button" class="help-btn" data-help="help-bg" data-help-title="Background" aria-label="Help: Background" title="Help">?</button></h3>
+            <template id="help-bg">
+            <p>The gray fills everything the background image doesn't cover (0 is black and prints thickest, 255 is white and prints thinnest).</p>
+            <p>Drag empty space on the design to shift the background image; scroll or pinch there to zoom it.</p>
+            <p>Border lines: drag the orange <b>cut</b> lines to set where the image stops (solid background colour beyond them), and the green <b>fade</b> lines to set where it starts fading into the colour. Grab a line by its square tab: cut tabs are at the left edge, fade tabs at the right.</p>
+            </template>
+            <div class="row">
+              <div class="field" title="Background gray level: 0 is black (thickest), 255 is white (thinnest)">Gray (0–255) <span id="bgGrayField"></span></div>
+              <label id="bgFitLabel">Fit
+                <select autocomplete="off" id="bgFit">
+                  <option value="cover">Cover</option>
+                  <option value="contain">Contain</option>
+                  <option value="stretch">Stretch</option>
+                </select>
+              </label>
+            </div>
+            <label class="file-btn" id="bgUploadBtn" title="Upload an image and use it as the background">
+              <input autocomplete="off" type="file" id="bgUpload" accept="image/*" hidden>
+              <span>Upload Background Image…</span>
+            </label>
+            <div id="bgImageControls">
+              <label>Zoom <input autocomplete="off" type="range" id="bgZoom" min="0.1" max="5" step="0.01" value="1"></label>
+              <label class="check" title="Repeat the image left/right so it covers the whole sphere when shifted"><input autocomplete="off" type="checkbox" id="bgWrap" checked> Repeat around sphere</label>
+              <div class="row">
+                <button id="bgReset" class="small">Reset position</button>
+                <button id="bgBandsReset" class="small">Reset border lines</button>
+              </div>
+            </div>
+            <h3>Scenery layers <button type="button" class="help-btn" data-help="help-scenery" data-help-title="Scenery layers" aria-label="Help: Scenery layers" title="Help">?</button></h3>
+            <template id="help-scenery"><p>Sample scenery that loops seamlessly around the sphere. Mix and match; it sits in front of the background (image or gray) and behind your cut-outs and text. Switching an image to Background turns the scenery off; turn layers back on here to draw them over the image.</p></template>
+            <div id="sceneryLayers"></div>
+          </div>
+
+          <div class="row dialog-actions">
+            <button id="cutCancel" title="Undo everything done since this dialog opened">Cancel</button>
+            <button id="cutOk" class="primary">Done</button>
           </div>
         </div>
       </div>

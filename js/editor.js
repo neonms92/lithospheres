@@ -276,6 +276,13 @@ export class Designer extends EventTarget {
       ctx.drawImage(this._bgLayer, 0, 0);
     }
     ctx.drawImage(this._sceneryLayer(), 0, 0);
+    // Keep a copy of the background on its own (colour, image, scenery) for the image dialog.
+    if (!this.bgCanvas) {
+      this.bgCanvas = document.createElement('canvas');
+      this.bgCanvas.width = SRC_W;
+      this.bgCanvas.height = SRC_H;
+    }
+    this.bgCanvas.getContext('2d').drawImage(this.source, 0, 0);
     for (const it of this.items) if (!it.hidden) this._drawItem(ctx, it);
     ctx.restore();
   }

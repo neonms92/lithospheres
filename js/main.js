@@ -1,5 +1,5 @@
 import { Designer, SRC_W, SRC_H, newId, bumpId, DEFAULT_BANDS, BAND_KEYS } from './editor.js';
-import { CircleCutter, renderCut } from './cutter.js';
+import { ImageDialog, renderCut } from './cutter.js';
 import { numField, ICONS } from './numfield.js';
 import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { LAYER_DEFS, LAYER_ORDER, LAYER_CONTROLS, defaultLayers } from './scenery.js';
@@ -10,7 +10,6 @@ const $ = (id) => document.getElementById(id);
 const AUTOSAVE_KEY = 'lithospheres.autosave.v1';
 
 const designer = new Designer($('designCanvas'));
-const cutter = new CircleCutter($('cutter'));
 const preview = new SpherePreview($('preview3d'), designer.source);
 
 /** @type {{id:number,name:string,img:HTMLImageElement,src:string}[]} */
@@ -193,21 +192,44 @@ async function normaliseUpload(file) {
   return { img: await loadImage(src), src };
 }
 
+/** Add images to the library, then open the first new one's dialog. */
 async function addFilesToLibrary(files) {
-  let added = 0;
+  let added = 0, first = null;
   for (const file of files) {
     if (!file.type.startsWith('image/')) continue;
     try {
       const { img, src } = await normaliseUpload(file);
-      library.push({ id: newId(), name: file.name || 'Pasted image', img, src });
+      const entry = { id: newId(), name: file.name || 'Pasted image', img, src };
+      library.push(entry);
+      first ||= entry;
       added++;
     } catch (err) {
       alertMsg(`Couldn't read ${file.name || 'the pasted image'}.`);
     }
   }
   if (added) { renderLibrary(); markDirty(); }
+  if (first && !imageDialog.isOpen) openImageDialog(first);
   return added;
 }
+
+// The Background tile's dialog has its own upload: the image goes into the library and becomes the
+// background, and the dialog switches to that image (still on Background).
+$('bgUpload').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file?.type.startsWith('image/')) return;
+  let entry;
+  try {
+    const { img, src } = await normaliseUpload(file);
+    entry = { id: newId(), name: file.name || 'Background image', img, src };
+  } catch { alertMsg(`Couldn't read ${file.name}.`); return; }
+  library.push(entry);
+  setBackgroundImage(entry, true);
+  renderLibrary();
+  markDirty();
+  if (imageDialog.isOpen) imageDialog.open(entry); // same dialog session: Cancel still reverts all of it
+  else openImageDialog(entry);
+});
 
 $('imageUpload').addEventListener('change', async (e) => {
   await addFilesToLibrary([...e.target.files]);
@@ -227,55 +249,132 @@ document.addEventListener('paste', async (e) => {
   if (n) alertMsg(`Pasted ${n} image${n > 1 ? 's' : ''} into the library.`);
 });
 
+// Each image is one tile; clicking it opens its dialog (cut-outs or background). While no image is
+// the background, a "Background" tile opens the background gray and scenery settings instead.
+const libCaptions = new Map(); // entry id -> caption element
+let bgTile = null;
 function renderLibrary() {
   const box = $('library');
   box.innerHTML = '';
+  libCaptions.clear();
+  bgTile = document.createElement('div');
+  bgTile.className = 'thumb bg-tile';
+  bgTile.title = 'Background gray and scenery';
+  bgTile.tabIndex = 0;
+  bgTile.setAttribute('role', 'button');
+  const bc = document.createElement('canvas');
+  bc.width = bc.height = 160;
+  const bcap = document.createElement('div');
+  bcap.className = 'thumb-caption';
+  bcap.textContent = 'Background';
+  bgTile.append(bc, bcap);
+  bgTile.addEventListener('click', () => openImageDialog(null));
+  bgTile.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openImageDialog(null); } });
+  box.append(bgTile);
   for (const entry of library) {
     const d = document.createElement('div');
     d.className = 'thumb';
-    d.title = entry.name;
+    d.title = `${entry.name}: click to cut out shapes or use it as the background`;
+    d.tabIndex = 0;
+    d.setAttribute('role', 'button');
     const im = document.createElement('img');
     im.src = entry.src;
     im.alt = entry.name;
-    const acts = document.createElement('div');
-    acts.className = 'thumb-actions';
-    const cut = document.createElement('button');
-    cut.textContent = 'Cut out';
-    cut.onclick = () => cutCircleFrom(entry);
-    const bg = document.createElement('button');
-    bg.textContent = 'Background';
-    bg.onclick = () => {
-      designer.bg.image = entry.img;
-      designer.bg.libId = entry.id;
-      // A photo background replaces the sample scenery.
-      for (const k of LAYER_ORDER) designer.layers[k].on = false;
-      renderSceneryControls();
-      resetBgPosition();
-    };
+    const cap = document.createElement('div');
+    cap.className = 'thumb-caption';
+    libCaptions.set(entry.id, cap);
     const del = document.createElement('button');
     del.className = 'del';
     del.textContent = '×';
     del.title = 'Remove from library';
-    del.onclick = () => {
+    del.onclick = (e) => {
+      e.stopPropagation();
       library = library.filter((x) => x !== entry);
       if (designer.bg.libId === entry.id) { designer.bg.image = null; designer.bg.libId = null; designer.changed(); }
       renderLibrary();
       markDirty();
     };
-    im.onclick = () => cutCircleFrom(entry);
-    acts.append(cut, bg);
-    d.append(im, acts, del);
+    d.addEventListener('click', () => openImageDialog(entry));
+    d.addEventListener('keydown', (e) => { if (e.target === d && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openImageDialog(entry); } });
+    d.append(im, cap, del);
     box.append(d);
+  }
+  syncLibrary();
+}
+
+/** Tile captions (background / cut-out count) and the Background tile, after any design change. */
+function syncLibrary() {
+  for (const entry of library) {
+    const cap = libCaptions.get(entry.id);
+    if (!cap) continue;
+    const isBg = designer.bg.image && designer.bg.libId === entry.id;
+    const n = designer.items.filter((it) => it.type === 'circle' && it.libId === entry.id).length;
+    cap.textContent = [isBg ? 'Background' : '', n ? `${n} cut-out${n > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') || 'Unused';
+    cap.parentElement.classList.toggle('is-bg', !!isBg);
+  }
+  if (!bgTile) return;
+  bgTile.hidden = !!designer.bg.image;
+  if (!bgTile.hidden && designer.bgCanvas) {
+    // Thumbnail: the middle of the background (the front of the sphere).
+    const c = bgTile.querySelector('canvas'), ctx = c.getContext('2d');
+    const side = SRC_H * 0.7;
+    ctx.drawImage(designer.bgCanvas, (SRC_W - side) / 2, (SRC_H - side) / 2, side, side, 0, 0, c.width, c.height);
+  }
+}
+designer.addEventListener('change', () => { syncLibrary(); imageDialog.redraw(); });
+
+/** Use a library image as the background (replacing any other), or stop using it. */
+function setBackgroundImage(entry, on) {
+  if (on) {
+    designer.bg.image = entry.img;
+    designer.bg.libId = entry.id;
+    // A photo background starts with the sample scenery off (it can be turned back on over it).
+    for (const k of LAYER_ORDER) designer.layers[k].on = false;
+    renderSceneryControls();
+    resetBgPosition();
+  } else if (designer.bg.libId === entry.id) {
+    designer.bg.image = null;
+    designer.bg.libId = null;
+    designer.changed();
   }
 }
 
-async function cutCircleFrom(entry) {
-  const res = await cutter.open(entry.img);
-  if (!res) return;
-  designer.addItem({
-    id: newId(), type: 'circle', libId: entry.id, crop: res.crop, canvas: res.canvas,
-    x: SRC_W / 2, y: SRC_H / 2, size: SRC_H * 0.4, rotation: 0, opacity: 1,
-  });
+// ---------------------------------------------------------------- image dialog
+const imageDialog = new ImageDialog($('cutter'), {
+  cuts: (entry) => designer.items.filter((it) => it.type === 'circle' && it.libId === entry.id),
+  addCut: (entry, crop) => {
+    const item = {
+      id: newId(), type: 'circle', libId: entry.id, crop, canvas: renderCut(entry.img, crop),
+      x: SRC_W / 2, y: SRC_H / 2, size: SRC_H * 0.4, rotation: 0, opacity: 1,
+    };
+    designer.addItem(item);
+    return item;
+  },
+  removeCut: (item) => designer.removeItem(item.id),
+  changed: (item) => {
+    const entry = item && library.find((l) => l.id === item.libId);
+    if (entry && designer.items.includes(item)) item.canvas = renderCut(entry.img, item.crop);
+    designer.changed();
+  },
+  isBackground: (entry) => !!designer.bg.image && designer.bg.libId === entry.id,
+  setBackground: setBackgroundImage,
+  bgPanel: (entry) => { $('bgImageControls').hidden = !entry; $('bgFitLabel').hidden = !entry; $('bgUploadBtn').hidden = !!entry; },
+  backgroundCanvas: () => designer.bgCanvas,
+  close: (keep, active) => {
+    const snap = dialogSnap;
+    dialogSnap = null;
+    if (!keep && snap) { restoreSnapshot(snap); return; }
+    if (active && designer.items.includes(active)) designer.select(active.id);
+    renderSelection();
+    history.capture(); // everything done in the dialog is one undo step
+  },
+});
+let dialogSnap = null;
+/** Open an image's dialog (null: the Background tile), optionally with one of its cut-outs active. */
+function openImageDialog(entry, active = null) {
+  history.flush();
+  dialogSnap = snapshot();
+  imageDialog.open(entry, active);
 }
 
 // ---------------------------------------------------------------- background
@@ -295,7 +394,6 @@ function setBgColor(hex) {
   bgGray.set(grayOf(hex));
 }
 $('bgFit').addEventListener('change', (e) => { designer.bg.fit = e.target.value; designer.changed(); });
-$('bgClear').addEventListener('click', () => { designer.bg.image = null; designer.bg.libId = null; designer.changed(); });
 $('bgZoom').addEventListener('input', (e) => designer.zoomBackground(+e.target.value / (designer.bg.zoom || 1)));
 $('bgWrap').addEventListener('change', (e) => { designer.bg.wrap = e.target.checked; designer.changed(); });
 $('bgReset').addEventListener('click', () => resetBgPosition());
@@ -734,23 +832,18 @@ $('selDup').addEventListener('click', () => {
   if (!src.length) return;
   designer.setSelection(src.map((it) => duplicateItem(it).id));
 });
-async function recut(it) {
+function recut(it) {
   if (!it || it.type !== 'circle') return;
   const entry = library.find((l) => l.id === it.libId);
-  if (!entry) { alertMsg('The original image for this cut-out is no longer in the library.'); return; }
-  const res = await cutter.open(entry.img, it.crop);
-  if (!res) return;
-  it.crop = res.crop;
-  it.canvas = res.canvas;
-  designer.changed();
-  renderSelection();
+  if (!entry || !it.crop) { alertMsg('The original image for this cut-out is no longer in the library.'); return; }
+  openImageDialog(entry, it);
 }
 $('selRecut').addEventListener('click', () => recut(designer.selected));
 // Tapping or clicking an already-selected cut-out (without dragging) opens the re-cut dialog.
 designer.addEventListener('revise', (e) => recut(e.detail));
 
 window.addEventListener('keydown', (e) => {
-  if (!$('cutter').hidden) return;
+  if (imageDialog.isOpen) return;
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
@@ -1252,7 +1345,11 @@ const history = {
     this.sync();
   },
   /** Changes come in bursts (drags, sliders, typing): record a step once they pause. */
-  schedule() { clearTimeout(this.timer); this.timer = setTimeout(() => this.capture(), 500); },
+  schedule() {
+    clearTimeout(this.timer);
+    if (imageDialog.isOpen) { this.timer = null; return; } // the dialog is captured as one step when it closes
+    this.timer = setTimeout(() => this.capture(), 500);
+  },
   flush() { if (this.timer) this.capture(); },
   undo() { this.flush(); if (this.index > 0) { restoreSnapshot(this.stack[--this.index]); this.sync(); } },
   redo() { this.flush(); if (this.index < this.stack.length - 1) { restoreSnapshot(this.stack[++this.index]); this.sync(); } },
@@ -1268,7 +1365,7 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   const isUndo = k === 'z' && !e.shiftKey, isRedo = k === 'y' || (k === 'z' && e.shiftKey);
   if (!isUndo && !isRedo) return;
-  if (!$('cutter').hidden) return;
+  if (imageDialog.isOpen) return;
   // Text boxes keep their own typing undo.
   const el = document.activeElement;
   if (el?.tagName === 'TEXTAREA' || (el?.tagName === 'INPUT' && ['text', 'number', 'search'].includes(el.type))) return;
@@ -1294,6 +1391,7 @@ let freshSnapshot = null;
   applyParams();
   syncViewControls();
   preview.resetCamera();
+  renderLibrary();
   designer.changed();
   renderLayers();
   restoring = false;
