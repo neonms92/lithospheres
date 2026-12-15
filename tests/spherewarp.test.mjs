@@ -63,6 +63,39 @@ for (const [x0, y0, rot] of [[1099, 401, 0], [300, 150, 25], [1800, 900, -70], [
   }
 }
 
+// Bend hinges the band about its baseline's tangent at the centre: centre and direction stay,
+// the ends swing up (+) or down (−), height stays constant and the baseline keeps its length.
+for (const [x0, y0, rot, bend] of [[1099, 401, 0, 30], [600, 700, 20, -45], [1500, 300, -60, 70]]) {
+  const f = frameAt(W, H, x0, y0, { band: rot, bend }), g = frameAt(W, H, x0, y0, { band: rot });
+  const a = (rot * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+  const at = (fr, lx, ly) => planeToCanvas(fr, lx * ca - ly * sa, lx * sa + ly * ca);
+  ok(surfaceDist(at(f, 0, 0), [x0, y0]) < 1e-6, `bend keeps the centre (${bend})`);
+  ok(surfaceDist(at(f, 1, 0), at(g, 1, 0)) < 0.01, `bend keeps the direction at the centre (${bend})`);
+  // (The bent baseline is a smaller circle, so keep within half of it: text longer than that overlaps.)
+  const half = Math.PI * R * Math.cos((bend * Math.PI) / 180);
+  for (const lx of [200, -500, 800].map((v) => Math.sign(v) * Math.min(Math.abs(v), half * 0.95))) {
+    for (const ly of [0, -40, 70]) {
+      const [bx, by] = canvasToPlane(f, ...at(f, lx, ly));
+      ok(Math.hypot(bx - (lx * ca - ly * sa), by - (lx * sa + ly * ca)) < 1e-6, `bend round trip ${bend}: ${lx},${ly}`);
+    }
+    ok(Math.abs(surfaceDist(at(f, lx, -40), at(f, lx, 70)) - 110) < 1e-6, `bend height at ${lx} (${bend})`);
+    // Baseline length: sum of short steps along it.
+    let len = 0;
+    for (let k = 0; k < 200; k++) len += surfaceDist(at(f, (lx * k) / 200, 0), at(f, (lx * (k + 1)) / 200, 0));
+    ok(Math.abs(len - Math.abs(lx)) < 0.05, `bend baseline length ${lx} (${bend}): ${len}`);
+    // The end sits off the straight band towards local "up" (−y) for a positive bend.
+    const [qx, qy] = canvasToPlane(g, ...at(f, lx, 0));
+    const localY = -qx * sa + qy * ca;
+    ok(Math.sign(-localY) === Math.sign(bend), `bend ${bend} moves end ${lx} the right way (${localY})`);
+  }
+}
+// At bend = latitude, unrotated text follows its line of latitude exactly.
+{
+  const y0 = 401, bend = 90 - (y0 / H) * 180;
+  const f = frameAt(W, H, 1099, y0, { band: 0, bend });
+  for (const lx of [-900, -300, 400, 1000]) ok(Math.abs(planeToCanvas(f, lx, 0)[1] - y0) < 1e-6, `latitude bend at ${lx}: ${planeToCanvas(f, lx, 0)}`);
+}
+
 // A long warped stripe (the user's 2000 px line of text) keeps its thickness at its ends, and the
 // seam behind the sphere doesn't smear stray pixels into the picture.
 globalThis.ImageData ||= class { constructor(w, h) { this.width = w; this.height = h; this.data = new Uint8ClampedArray(w * h * 4); } };

@@ -185,9 +185,9 @@ export class Designer extends EventTarget {
     return [item.x + x, item.y + y];
   }
 
-  /** How an item lies on the sphere: text as a band along its baseline, the rest as a flat sticker. */
+  /** How an item lies on the sphere: text as a (bendable) band along its baseline, the rest as a flat sticker. */
   _frame(item) {
-    return frameAt(SRC_W, SRC_H, item.x, item.y, item.type === 'text' ? { band: item.rotation || 0 } : undefined);
+    return frameAt(SRC_W, SRC_H, item.x, item.y, item.type === 'text' ? { band: item.rotation || 0, bend: item.bend || 0 } : undefined);
   }
 
   /** An item's box outline in source px, edges subdivided so it follows the sphere warp. */
