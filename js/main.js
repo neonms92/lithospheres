@@ -267,14 +267,7 @@ function renderLibrary() {
   const bcap = document.createElement('div');
   bcap.className = 'thumb-caption';
   bcap.textContent = 'Background';
-  // Upload straight from the tile: the image becomes the background.
-  const up = document.createElement('button');
-  up.className = 'del up';
-  up.textContent = '+';
-  up.title = 'Upload an image as the background';
-  up.setAttribute('aria-label', 'Upload an image as the background');
-  up.onclick = (e) => { e.stopPropagation(); $('bgUpload').click(); };
-  bgTile.append(bc, bcap, up);
+  bgTile.append(bc, bcap);
   bgTile.addEventListener('click', () => openImageDialog(null));
   bgTile.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openImageDialog(null); } });
   box.append(bgTile);
