@@ -212,6 +212,25 @@ async function addFilesToLibrary(files) {
   return added;
 }
 
+// The Background tile's dialog has its own upload: the image goes into the library and becomes the
+// background, and the dialog switches to that image (still on Background).
+$('bgUpload').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file?.type.startsWith('image/')) return;
+  let entry;
+  try {
+    const { img, src } = await normaliseUpload(file);
+    entry = { id: newId(), name: file.name || 'Background image', img, src };
+  } catch { alertMsg(`Couldn't read ${file.name}.`); return; }
+  library.push(entry);
+  setBackgroundImage(entry, true);
+  renderLibrary();
+  markDirty();
+  if (imageDialog.isOpen) imageDialog.open(entry); // same dialog session: Cancel still reverts all of it
+  else openImageDialog(entry);
+});
+
 $('imageUpload').addEventListener('change', async (e) => {
   await addFilesToLibrary([...e.target.files]);
   e.target.value = '';
@@ -248,7 +267,14 @@ function renderLibrary() {
   const bcap = document.createElement('div');
   bcap.className = 'thumb-caption';
   bcap.textContent = 'Background';
-  bgTile.append(bc, bcap);
+  // Upload straight from the tile: the image becomes the background.
+  const up = document.createElement('button');
+  up.className = 'del up';
+  up.textContent = '+';
+  up.title = 'Upload an image as the background';
+  up.setAttribute('aria-label', 'Upload an image as the background');
+  up.onclick = (e) => { e.stopPropagation(); $('bgUpload').click(); };
+  bgTile.append(bc, bcap, up);
   bgTile.addEventListener('click', () => openImageDialog(null));
   bgTile.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openImageDialog(null); } });
   box.append(bgTile);
@@ -339,7 +365,7 @@ const imageDialog = new ImageDialog($('cutter'), {
   },
   isBackground: (entry) => !!designer.bg.image && designer.bg.libId === entry.id,
   setBackground: setBackgroundImage,
-  bgPanel: (entry) => { $('bgImageControls').hidden = !entry; $('bgFitLabel').hidden = !entry; },
+  bgPanel: (entry) => { $('bgImageControls').hidden = !entry; $('bgFitLabel').hidden = !entry; $('bgUploadBtn').hidden = !!entry; },
   backgroundCanvas: () => designer.bgCanvas,
   close: (keep, active) => {
     const snap = dialogSnap;

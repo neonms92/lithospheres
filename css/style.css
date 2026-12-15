@@ -223,6 +223,9 @@ legend { color: var(--muted); font-size: 12px; }
 .lighting-controls input[type=range] { width: 80px; }
 .lighting-controls input[type=color] { width: 32px; height: 26px; padding: 0 2px; }
 #btnPasteClipboard { width: 100%; margin-top: 8px; }
+#bgUploadBtn { margin: 6px 0 2px; }
+.thumb .del.up { font-size: 15px; font-weight: 700; padding: 0 7px; }
+#bgUploadBtn span { display: block; text-align: center; }
 
 /* ------------------------------------------- columns scroll on their own */
 @media (min-width: 801px) {
