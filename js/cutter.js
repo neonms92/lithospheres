@@ -149,6 +149,9 @@ export class ImageDialog {
     this.root.focus({ preventScroll: true });
   }
 
+  /** Close the dialog (keep: keep the changes, as Done does). */
+  close(keep = true) { if (this.isOpen) this._close(keep); }
+
   _close(keep) {
     this._flushCommit();
     if (keep) this._remember(this.crop);

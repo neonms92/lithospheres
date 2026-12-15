@@ -283,20 +283,9 @@ function renderLibrary() {
     const cap = document.createElement('div');
     cap.className = 'thumb-caption';
     libCaptions.set(entry.id, cap);
-    const del = document.createElement('button');
-    del.className = 'del';
-    del.textContent = '×';
-    del.title = 'Remove from library';
-    del.onclick = (e) => {
-      e.stopPropagation();
-      library = library.filter((x) => x !== entry);
-      if (designer.bg.libId === entry.id) { designer.bg.image = null; designer.bg.libId = null; designer.changed(); }
-      renderLibrary();
-      markDirty();
-    };
     d.addEventListener('click', () => openImageDialog(entry));
     d.addEventListener('keydown', (e) => { if (e.target === d && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openImageDialog(entry); } });
-    d.append(im, cap, del);
+    d.append(im, cap);
     box.append(d);
   }
   syncLibrary();
@@ -358,7 +347,7 @@ const imageDialog = new ImageDialog($('cutter'), {
   },
   isBackground: (entry) => !!designer.bg.image && designer.bg.libId === entry.id,
   setBackground: setBackgroundImage,
-  bgPanel: (entry) => { $('bgImageControls').hidden = !entry; $('bgFitLabel').hidden = !entry; $('bgUploadBtn').hidden = !!entry; },
+  bgPanel: (entry) => { $('imgDelete').hidden = !entry; $('bgImageControls').hidden = !entry; $('bgFitLabel').hidden = !entry; $('bgUploadBtn').hidden = !!entry; },
   backgroundCanvas: () => designer.bgCanvas,
   close: (keep, active) => {
     const snap = dialogSnap;
@@ -370,6 +359,19 @@ const imageDialog = new ImageDialog($('cutter'), {
   },
 });
 let dialogSnap = null;
+// Delete image (in the dialog): drop it from the library, and from the background if it was that. Its
+// cut-outs stay on the design. The dialog closes keeping the change, so one Undo brings the image back.
+$('imgDelete').addEventListener('click', () => {
+  const entry = imageDialog.entry;
+  if (!entry) return;
+  imageDialog.close(true); // records the dialog's own changes first
+  library = library.filter((x) => x !== entry);
+  if (designer.bg.libId === entry.id) { designer.bg.image = null; designer.bg.libId = null; }
+  renderLibrary();
+  designer.changed();
+  markDirty();
+  history.capture();
+});
 /** Open an image's dialog (null: the Background tile), optionally with one of its cut-outs active. */
 function openImageDialog(entry, active = null) {
   history.flush();
