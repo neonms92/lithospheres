@@ -674,6 +674,8 @@ const SETTINGS = [
     get: (it) => Math.round(it.size), set: (it, v) => { it.size = v; } },
   { key: 'rotation', label: 'Rotation °', min: -180, max: 180, step: 1,
     get: (it) => Math.round(it.rotation || 0), set: (it, v) => { it.rotation = v; } },
+  { key: 'bend', label: 'Bend °', min: -85, max: 85, step: 1, applies: (it) => it.type === 'text',
+    get: (it) => Math.round(it.bend || 0), set: (it, v) => { it.bend = v; } },
   { key: 'opacity', label: 'Opacity %', min: 0, max: 100, step: 1,
     get: (it) => Math.round((it.opacity ?? 1) * 100), set: (it, v) => { it.opacity = v / 100; } },
   { key: 'feather', label: 'Fade width %', min: 0, max: 60, step: 1,

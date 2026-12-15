@@ -25,8 +25,13 @@ const EPS = 1e-6;
  * With `band` set to the item's rotation (degrees clockwise) the item is laid as a band along
  * its own x axis (for text) instead of as a flat sticker; t is then the baseline direction and
  * s the direction straight down off it, both on the surface at the centre.
+ *
+ * `bend` (degrees, band only) hinges the band about its baseline's tangent at the centre: the
+ * centre stays put and keeps its direction while both ends swing up (+) or down (−) off the item's
+ * own x axis. At 0 the baseline is a great circle; otherwise it is the smaller circle where the
+ * hinged plane cuts the sphere (at the right bend it follows a line of latitude).
  */
-export function frameAt(W, H, x0, y0, { band = null } = {}) {
+export function frameAt(W, H, x0, y0, { band = null, bend = 0 } = {}) {
   const lon = (x0 / W) * 2 * Math.PI;
   const col = Math.min(Math.max((y0 / H) * Math.PI, EPS), Math.PI - EPS); // keep a frame at the poles
   const sl = Math.sin(lon), cl = Math.cos(lon), st = Math.sin(col), ct = Math.cos(col);
@@ -43,6 +48,13 @@ export function frameAt(W, H, x0, y0, { band = null } = {}) {
     // Local +x (cos a, sin a) and +y (-sin a, cos a) as surface directions (plane y is south).
     f.t = [0, 1, 2].map((i) => f.ca * f.e[i] - f.sa * f.n[i]);
     f.s = [0, 1, 2].map((i) => -f.sa * f.e[i] - f.ca * f.n[i]);
+    // The baseline circle: pole m (its plane's normal), angular radius θ0 around it, and the unit
+    // vector u from its middle to the item centre. Bending ends up tilts m towards the centre.
+    const b = (-Math.min(Math.max(bend || 0, -85), 85) * Math.PI) / 180;
+    const sb = Math.sin(b), cb = Math.cos(b);
+    f.m = [0, 1, 2].map((i) => cb * f.s[i] + sb * f.c[i]);
+    f.u = [0, 1, 2].map((i) => (f.c[i] - sb * f.m[i]) / cb);
+    f.rho = cb; f.theta0 = Math.PI / 2 - b;
   }
   return f;
 }
@@ -50,10 +62,11 @@ export function frameAt(W, H, x0, y0, { band = null } = {}) {
 /** Tangent-plane offset (px) → unit vector on the sphere. */
 function planeToPoint(f, lx, ly) {
   if (f.band) {
-    // Along the baseline's great circle by bx, then straight off it by by.
+    // Along the baseline circle by bx, then straight off it (towards or away from its pole) by by.
     const bx = lx * f.ca + ly * f.sa, by = -lx * f.sa + ly * f.ca;
-    const u = bx / f.R, v = by / f.R, cu = Math.cos(u), su = Math.sin(u), cv = Math.cos(v), sv = Math.sin(v);
-    return [0, 1, 2].map((i) => cv * (cu * f.c[i] + su * f.t[i]) + sv * f.s[i]);
+    const phi = bx / (f.R * f.rho), th = f.theta0 - by / f.R;
+    const cp = Math.cos(phi), sp = Math.sin(phi), ct = Math.cos(th), st = Math.sin(th);
+    return [0, 1, 2].map((i) => ct * f.m[i] + st * (cp * f.u[i] + sp * f.t[i]));
   }
   const d = Math.hypot(lx, ly);
   if (d <= EPS) return f.c;
@@ -85,10 +98,10 @@ export function canvasToPlane(f, px, py) {
 function planeOf(f, px, py, pz, out) {
   const { c, e, n, R } = f;
   if (f.band) {
-    const { t, s } = f;
-    const sv = px * s[0] + py * s[1] + pz * s[2];
-    const by = R * Math.asin(sv > 1 ? 1 : sv < -1 ? -1 : sv);
-    const bx = R * Math.atan2(px * t[0] + py * t[1] + pz * t[2], px * c[0] + py * c[1] + pz * c[2]);
+    const { t, m, u } = f;
+    const cm = px * m[0] + py * m[1] + pz * m[2];
+    const by = R * (f.theta0 - Math.acos(cm > 1 ? 1 : cm < -1 ? -1 : cm));
+    const bx = R * f.rho * Math.atan2(px * t[0] + py * t[1] + pz * t[2], px * u[0] + py * u[1] + pz * u[2]);
     out[0] = bx * f.ca - by * f.sa;
     out[1] = bx * f.sa + by * f.ca;
     return;
