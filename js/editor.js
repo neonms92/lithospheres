@@ -150,7 +150,7 @@ export class Designer extends EventTarget {
 
   /** Offset of a source point from an item's centre in the item's own px, before rotation. */
   _offset(item, px, py) {
-    if (this.roundOnSphere) return canvasToPlane(frameAt(SRC_W, SRC_H, item.x, item.y), px, py);
+    if (this.roundOnSphere) return canvasToPlane(this._frame(item), px, py);
     let dx = px - item.x;
     if (dx > SRC_W / 2) dx -= SRC_W; else if (dx < -SRC_W / 2) dx += SRC_W;
     return [dx, py - item.y];
@@ -181,8 +181,13 @@ export class Designer extends EventTarget {
     const a = (item.rotation * Math.PI) / 180;
     const x = lx * Math.cos(a) - ly * Math.sin(a);
     const y = lx * Math.sin(a) + ly * Math.cos(a);
-    if (this.roundOnSphere) return planeToCanvas(frameAt(SRC_W, SRC_H, item.x, item.y), x, y, nearX);
+    if (this.roundOnSphere) return planeToCanvas(this._frame(item), x, y, nearX);
     return [item.x + x, item.y + y];
+  }
+
+  /** How an item lies on the sphere: text as a band along its baseline, the rest as a flat sticker. */
+  _frame(item) {
+    return frameAt(SRC_W, SRC_H, item.x, item.y, item.type === 'text' ? { band: item.rotation || 0 } : undefined);
   }
 
   /** An item's box outline in source px, edges subdivided so it follows the sphere warp. */
@@ -361,12 +366,12 @@ export class Designer extends EventTarget {
 
   /** Warp the flat item onto the equirectangular canvas so it looks undistorted on the sphere. */
   _drawItemOnSphere(ctx, it) {
-    this._blitWarped(ctx, this._flatRaster(it), it.x, it.y, it.rotation || 0, it.opacity ?? 1);
+    this._blitWarped(ctx, this._flatRaster(it), it.x, it.y, it.rotation || 0, it.opacity ?? 1, this._frame(it));
   }
 
   /** Lay a flat raster (centred on its middle) on the sphere at source point (cx, cy). */
-  _blitWarped(ctx, flat, cx, cy, rotDeg, alpha) {
-    const { image, x, y } = warpRaster(frameAt(SRC_W, SRC_H, cx, cy), flat, rotDeg);
+  _blitWarped(ctx, flat, cx, cy, rotDeg, alpha, frame = frameAt(SRC_W, SRC_H, cx, cy)) {
+    const { image, x, y } = warpRaster(frame, flat, rotDeg);
     if (!this._warpCanvas) this._warpCanvas = document.createElement('canvas');
     const wc = this._warpCanvas;
     wc.width = image.width; wc.height = image.height;
