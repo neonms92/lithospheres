@@ -294,7 +294,7 @@ export class Designer extends EventTarget {
     const canvas = this._scenery?.canvas || document.createElement('canvas');
     canvas.width = SRC_W; canvas.height = SRC_H; // also clears it
     const ctx = canvas.getContext('2d');
-    // Stars and snowflakes lie flat on the sphere like items do (see spherewarp.js).
+    // Suns, stars, clouds and snowflakes lie flat on the sphere like items do (see spherewarp.js).
     const place = this.roundOnSphere ? (x, y, reach, rot, draw) => {
       const n = Math.max(1, Math.ceil(reach * 2) + 2);
       const fc = document.createElement('canvas');
