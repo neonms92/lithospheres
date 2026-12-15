@@ -2,7 +2,10 @@ import { numValue } from './numfield.js';
 // Cutter: pick a circular or rectangular region of an uploaded image and give it a faded border.
 
 const MAX_OUT = 1024;
-const LAST_KEY = 'lithospheres.lastCut.v1';
+// v2: cut-outs default to fading to white. A v1 entry keeps its shape, size and fade width,
+// but not its fade colour, so a remembered "fade to black" from before doesn't override that.
+const LAST_KEY = 'lithospheres.lastCut.v2';
+const OLD_LAST_KEY = 'lithospheres.lastCut.v1';
 
 /**
  * Render a cut-out (circle or rectangle) with a fade-to-black / fade-to-white / no-fade border.
@@ -108,7 +111,13 @@ export class ImageDialog {
 
   /** The last cut's shape, size (relative to the image) and fade, for the next new cut. */
   _lastSettings() {
-    try { return JSON.parse(localStorage.getItem(LAST_KEY)) || null; } catch { return null; }
+    try {
+      const last = JSON.parse(localStorage.getItem(LAST_KEY));
+      if (last) return last;
+      const old = JSON.parse(localStorage.getItem(OLD_LAST_KEY));
+      if (old) delete old.fade;
+      return old || null;
+    } catch { return null; }
   }
 
   _remember(crop) {
@@ -127,7 +136,7 @@ export class ImageDialog {
       shape: last?.shape === 'rect' ? 'rect' : 'circle',
       cx: iw / 2, cy: ih / 2, r,
       w: Math.min((last?.w || 0.9) * m, iw), h: Math.min((last?.h || 0.9) * m, ih),
-      fade: ['black', 'white', 'none'].includes(last?.fade) ? last.fade : 'black',
+      fade: ['black', 'white', 'none'].includes(last?.fade) ? last.fade : 'white',
       feather: Number.isFinite(last?.feather) ? last.feather : 25,
     };
   }
