@@ -69,6 +69,9 @@ function applyParams() {
   $('tealightFields').hidden = g.model !== 'tealight';
   $('stringlightFields').hidden = g.model !== 'stringlight';
   $('collarLabel').hidden = g.model === 'stringlight';
+  $('openingLabel').hidden = g.model !== 'stringlight';
+  $('topOpeningLabel').hidden = g.model !== 'tealight';
+  $('modelHeading').textContent = g.model === 'tealight' ? 'Tealight' : 'String Light ornament';
   const height = (y) => y.toFixed(1);
   if (g.model === 'tealight') {
     const a = g.bottomHole / 2;
@@ -1056,7 +1059,20 @@ function busy(text) {
   $('busyText').textContent = text;
   $('busy').hidden = !text;
 }
-function alertMsg(msg) { $('stlStatus').textContent = msg; }
+/** A short message in a toast at the bottom of the screen; it fades after a few seconds. */
+let toastTimer = null;
+function alertMsg(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  t.classList.remove('fade');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    t.classList.add('fade');
+    toastTimer = setTimeout(() => { t.hidden = true; }, 400);
+  }, Math.max(3500, msg.length * 60));
+}
+$('toast').addEventListener('click', () => { $('toast').hidden = true; });
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
 /** File-name base from the project name ("My Ornament!" → "my-ornament"), or "lithosphere". */
@@ -1094,10 +1110,26 @@ function confirmHiddenLayers(what) {
   if (!n) return true;
   return confirm(`${n} hidden layer${n > 1 ? 's are' : ' is'} not included in the ${what}. Export anyway?\n\nShow ${n > 1 ? 'them' : 'it'} with the eye button in the Layers list to include ${n > 1 ? 'them' : 'it'}.`);
 }
-$('btnExportStl').addEventListener('click', async () => {
-  if (!confirmHiddenLayers('STL')) return;
+const exportDialog = $('exportDialog');
+$('btnExport').addEventListener('click', () => exportDialog.showModal());
+$('exportClose').addEventListener('click', () => exportDialog.close());
+exportDialog.addEventListener('click', (e) => { if (e.target === exportDialog) exportDialog.close(); });
+exportDialog.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); // keep app shortcuts out of it
+// Model parameters in the Export dialog (preset, sphere and opening Ø live above the preview and keep their values).
+const EXPORT_PARAMS = ['tealightDiameter', 'tealightClearance', 'ringDepth', 'overhang', 'gap',
+  'tMin', 'tMax', 'collar', 'reliefSide', 'gamma', 'resolution'];
+$('btnResetModel').addEventListener('click', () => {
   const p = readParams();
-  if (p.tMin >= p.tMax) { alertMsg('Min thickness must be less than max thickness.'); return; }
+  for (const k of EXPORT_PARAMS) p[k] = DEFAULTS[k];
+  writeParams(p);
+  applyParams();
+});
+
+$('btnExportStl').addEventListener('click', async () => {
+  const p = readParams();
+  if (p.tMin >= p.tMax) { $('stlStatus').textContent = 'Min thickness must be less than max thickness.'; return; }
+  if (!confirmHiddenLayers('STL')) return;
+  exportDialog.close(); // the busy overlay can't show over a modal dialog
   busy('Building mesh…');
   await nextFrame();
   try {
@@ -1120,11 +1152,6 @@ $('btnExportStl').addEventListener('click', async () => {
   }
 });
 
-$('btnExportPng').addEventListener('click', () => {
-  if (!confirmHiddenLayers('design PNG')) return;
-  designer.renderSource();
-  designer.source.toBlob((b) => download(b, `${fileBase()}-design.png`), 'image/png');
-});
 
 // ---------------------------------------------------------------- save / load
 function serialise() {
@@ -1206,10 +1233,45 @@ async function deserialise(data) {
   renderSelection();
 }
 
-$('btnSaveProject').addEventListener('click', () => {
-  download(new Blob([JSON.stringify(serialise())], { type: 'application/json' }), `${fileBase()}-${stamp()}.json`);
+// Desktop downloads the project file. Phones and tablets share it instead (Web Share API with files:
+// Safari 15+, Chrome for Android 89+). Chrome only shares files whose type is on its allow-list, and JSON
+// isn't, so there the same JSON goes out as a .txt file (Open project reads either). Where nothing can
+// be shared, it falls back to a download.
+const canShareFiles = touchOnly && typeof navigator.canShare === 'function';
+if (canShareFiles) {
+  const b = $('btnSaveProject');
+  b.querySelector('.btn-text').textContent = 'Share project';
+  b.title = 'Share the project file (save it to Files, send it to yourself…)';
+  b.setAttribute('aria-label', 'Share project');
+  b.querySelector('.icon-download').hidden = true;
+  b.querySelector('.icon-share').hidden = false;
+}
+function projectSaved() {
   unsaved = false;
   writeAutosave();
+}
+async function shareProject(json, base) {
+  const title = $('projectName').value.trim() || 'Lithospheres project';
+  for (const [ext, type] of [['json', 'application/json'], ['txt', 'text/plain']]) {
+    const file = new File([json], `${base}.${ext}`, { type });
+    if (!navigator.canShare({ files: [file] })) continue;
+    try {
+      await navigator.share({ files: [file], title });
+      projectSaved();
+    } catch (err) {
+      if (err.name !== 'AbortError') alertMsg(`Couldn't share the project: ${err.message}`);
+    }
+    return true;
+  }
+  return false;
+}
+$('btnSaveProject').addEventListener('click', async () => {
+  const json = JSON.stringify(serialise());
+  const base = `${fileBase()}-${stamp()}`;
+  if (canShareFiles && await shareProject(json, base)) return;
+  download(new Blob([json], { type: 'application/json' }), `${base}.json`);
+  if (canShareFiles) alertMsg("This browser can't share files, so the project was downloaded instead.");
+  projectSaved();
 });
 $('btnOpenProject').addEventListener('click', () => $('projectFile').click());
 $('btnNewProject').addEventListener('click', () => {
@@ -1235,7 +1297,7 @@ $('projectFile').addEventListener('change', async (e) => {
     restoring = true;
     await deserialise(JSON.parse(await f.text()));
     // Older files have no name: take it from the file name.
-    if (!$('projectName').value) $('projectName').value = f.name.replace(/\.json$/i, '').replace(/-\d{8}-\d{6}$/, '');
+    if (!$('projectName').value) $('projectName').value = f.name.replace(/\.(json|txt)$/i, '').replace(/-\d{8}-\d{6}$/, '');
     syncTitle();
     restoring = false;
     unsaved = false;
@@ -1261,7 +1323,7 @@ function markDirty() {
 
 function writeAutosave() {
   try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ ...serialise(), unsaved })); }
-  catch { /* quota exceeded: project too large for autosave; use Save project */ }
+  catch { /* quota exceeded: project too large for autosave; use Download project */ }
 }
 
 function scheduleAutosave() {
@@ -1422,6 +1484,16 @@ for (const box of document.querySelectorAll('.collapsible')) {
   toggle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
   sync();
 }
+
+// ---------------------------------------------------------------- project name placement
+// Phones: beside the "Lithospheres" title. Wider screens: in the button bar, between Open and Download.
+const phoneBar = matchMedia('(max-width: 700px)');
+function placeProjectName() {
+  if (phoneBar.matches) document.querySelector('.title-row').append($('projectName'));
+  else $('btnSaveProject').before($('projectName'));
+}
+placeProjectName();
+phoneBar.addEventListener('change', placeProjectName);
 
 // ---------------------------------------------------------------- help [?] buttons
 const helpDialog = $('helpDialog');

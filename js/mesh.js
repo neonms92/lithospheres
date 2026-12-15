@@ -41,7 +41,7 @@ function flatOpening(dia, R, Ri) {
 
 /** Dimensions of the String Light neck and hook ring. All radii in mm, use orientation (neck up). */
 export function stringLightParts(p, R, Ri) {
-  const g = Math.max(0.15, p.gap ?? 0.6);                 // print-in-place clearance
+  const g = Math.max(0.15, p.gap ?? 0.4);                 // print-in-place clearance
   // Hook: two flat hooks lying in the ring's hole, nested 180° apart, each on a print-in-place
   // hinge sunk into the ring at the hole's edge. They swing 90° out of the neck to catch the wire.
   const rIn = Math.max(4, (p.opening ?? 20) / 2);           // opening radius
