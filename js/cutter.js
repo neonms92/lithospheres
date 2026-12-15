@@ -1,3 +1,4 @@
+import { numValue } from './numfield.js';
 // Cutter: pick a circular or rectangular region of an uploaded image and give it a faded border.
 
 const MAX_OUT = 1024;
@@ -80,7 +81,6 @@ export class ImageDialog {
     this.canvas = q('#cutCanvas');
     this.previewCanvas = q('#cutPreview');
     this.featherInput = q('#cutFeather');
-    this.featherOut = q('#cutFeatherOut');
     this.fadeInputs = [...root.querySelectorAll('input[name="cutFade"]')];
     this.shapeInputs = [...root.querySelectorAll('input[name="cutShape"]')];
     this.modeInputs = [...root.querySelectorAll('input[name="imgMode"]')];
@@ -375,7 +375,6 @@ export class ImageDialog {
     }
     ctx.restore();
     if (!active) return;
-    this.featherOut.textContent = `${active.feather}%`;
     const pv = this.previewCanvas;
     const out = renderCut(this.img, active, pv.width);
     const pctx = pv.getContext('2d');
@@ -555,7 +554,7 @@ export class ImageDialog {
       this._edited();
     }, { passive: false });
 
-    this.featherInput.addEventListener('input', () => { if (!this.crop) return; this.crop.feather = +this.featherInput.value; this._draw(); this._commit(); });
+    this.featherInput.addEventListener('input', () => { if (!this.crop) return; this.crop.feather = numValue(this.featherInput, this.crop.feather); this._draw(); this._commit(); });
     this.fadeInputs.forEach((i) => i.addEventListener('change', () => { if (i.checked && this.crop) { this.crop.fade = i.value; this._draw(); this._commit(); } }));
     this.shapeInputs.forEach((i) => i.addEventListener('change', () => {
       const c = this.crop;

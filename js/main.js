@@ -1,12 +1,14 @@
 import { Designer, SRC_W, SRC_H, newId, bumpId, DEFAULT_BANDS, BAND_KEYS } from './editor.js';
 import { ImageDialog, renderCut } from './cutter.js';
-import { numField, ICONS } from './numfield.js';
+import { numField, sliderBox, numValue, ICONS } from './numfield.js';
 import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { LAYER_DEFS, LAYER_ORDER, LAYER_CONTROLS, defaultLayers } from './scenery.js';
 import { SpherePreview } from './preview.js';
 import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, MODELS } from './mesh.js';
 
 const $ = (id) => document.getElementById(id);
+// Every slider is a textbox whose slider pops up while it's focused.
+document.querySelectorAll('input.slider-box').forEach(sliderBox);
 const AUTOSAVE_KEY = 'lithospheres.autosave.v1';
 
 const designer = new Designer($('designCanvas'));
@@ -29,6 +31,7 @@ function readParams() {
   for (const [k, id] of Object.entries(paramIds)) {
     const el = $(id);
     p[k] = el.type === 'number' || el.type === 'range' || k === 'resolution' ? parseFloat(el.value) || 0 : el.value;
+    if (el.classList.contains('slider-box')) p[k] = numValue(el, parseFloat(DEFAULTS[k])); // typed values stay in range
   }
   p.lightOn = $('lightOn').checked;
   return p;
@@ -396,11 +399,16 @@ function setBgColor(hex) {
   bgGray.set(grayOf(hex));
 }
 $('bgFit').addEventListener('change', (e) => { designer.bg.fit = e.target.value; designer.changed(); });
-$('bgZoom').addEventListener('input', (e) => designer.zoomBackground(+e.target.value / (designer.bg.zoom || 1)));
+$('bgZoom').addEventListener('input', (e) => {
+  const z = numValue(e.target, 0);
+  if (z > 0) designer.zoomBackground(z / (designer.bg.zoom || 1));
+});
 $('bgWrap').addEventListener('change', (e) => { designer.bg.wrap = e.target.checked; designer.changed(); });
 $('bgReset').addEventListener('click', () => resetBgPosition());
 $('bgBandsReset').addEventListener('click', () => { designer.bands = { ...DEFAULT_BANDS }; designer.changed(); });
-designer.addEventListener('bgedit', () => { $('bgZoom').value = designer.bg.zoom; });
+designer.addEventListener('bgedit', () => {
+  if (document.activeElement !== $('bgZoom')) $('bgZoom').value = +designer.bg.zoom.toFixed(2);
+});
 function resetBgPosition() {
   Object.assign(designer.bg, { offsetX: 0, offsetY: 0, zoom: 1 });
   $('bgZoom').value = 1;
@@ -721,11 +729,9 @@ function renderSettings(it) {
       const name = document.createElement('span');
       name.className = 'setting-name';
       name.textContent = s.label;
-      const slider = document.createElement('input');
-      Object.assign(slider, { type: 'range', min: s.min, max: typeof s.max === 'function' ? s.max(it) : s.max, step: s.step, autocomplete: 'off' });
-      const num = document.createElement('input');
-      Object.assign(num, { type: 'number', min: slider.min, max: slider.max, step: s.step, autocomplete: 'off' });
-      num.inputMode = 'numeric';
+      const field = numField({ min: s.min, max: typeof s.max === 'function' ? s.max(it) : s.max, step: s.step, value: s.get(it),
+        onInput: (v) => apply(v) });
+      const { slider, input: num } = field;
       const apply = (v) => {
         if (!designer.selected || !Number.isFinite(v)) return;
         const first = designer.items[0];
@@ -737,8 +743,6 @@ function renderSettings(it) {
         designer.changed();
         syncSelectionInputs();
       };
-      slider.addEventListener('input', () => apply(+slider.value));
-      num.addEventListener('input', () => apply(parseFloat(num.value)));
       const copy = iconButton('copy', `Copy ${s.label.replace(/ [%°]$/, '').toLowerCase()}`);
       copy.addEventListener('click', () => {
         const cur = designer.selected;
@@ -756,7 +760,7 @@ function renderSettings(it) {
         }
         apply(v);
       });
-      row.append(name, slider, num, copy, paste);
+      row.append(name, field.el, copy, paste);
       // The first layer has nothing to link to: its button stays in the grid but hidden, so rows line up.
       const link = iconButton('link', 'Linked: copy this setting from the first layer');
       link.classList.add('link-btn');

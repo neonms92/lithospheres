@@ -1,13 +1,15 @@
 // Number textbox with a slider that pops up above it while the textbox (or slider) has focus.
 
 /**
- * @param {{min:number,max:number,step?:number,value:number,onInput:(v:number)=>void,swatch?:boolean}} o
- * @returns {{el: HTMLElement, input: HTMLInputElement, set: (v:number)=>void}}
+ * @param {{min:number,max:number,step?:number,value:number,onInput?:(v:number)=>void,swatch?:boolean,input?:HTMLInputElement}} o
+ *   `input`: reuse an existing input (it becomes the textbox and keeps its id and listeners; moving the
+ *   slider fires a normal 'input' event on it, so code listening to it needs no change).
+ * @returns {{el: HTMLElement, input: HTMLInputElement, slider: HTMLInputElement, set: (v:number)=>void}}
  */
-export function numField({ min, max, step = 1, value, onInput, swatch = false }) {
+export function numField({ min, max, step = 1, value, onInput = () => {}, swatch = false, input: reuse = null }) {
   const el = document.createElement('span');
   el.className = 'numfield';
-  const input = document.createElement('input');
+  const input = reuse || document.createElement('input');
   Object.assign(input, { type: 'number', min, max, step, value: fmt(value, step), autocomplete: 'off' });
   input.inputMode = step < 1 ? 'decimal' : 'numeric';
   const pop = document.createElement('span');
@@ -40,20 +42,47 @@ export function numField({ min, max, step = 1, value, onInput, swatch = false })
   });
   slider.addEventListener('input', () => {
     input.value = fmt(+slider.value, step);
+    if (reuse) { input.dispatchEvent(new Event('input', { bubbles: true })); return; }
     paint(+slider.value);
     onInput(+slider.value);
+  });
+  // The textbox may have been set from code since the slider last moved: catch the slider up.
+  input.addEventListener('focus', () => {
+    const v = parseFloat(input.value);
+    if (Number.isFinite(v)) slider.value = clamp(v);
   });
   // Keep the textbox focused while the slider is used, so the popup stays open.
   slider.addEventListener('pointerup', () => input.focus({ preventScroll: true }));
 
   return {
-    el, input,
+    el, input, slider,
     set(v) {
       slider.value = v;
       if (document.activeElement !== input) input.value = fmt(v, step);
       paint(v);
     },
   };
+}
+
+/**
+ * Turn an existing <input type="range"> into a textbox whose slider pops up while it's focused.
+ * The element keeps its id, value and listeners (it becomes the textbox); `read` clamps typed values.
+ */
+export function sliderBox(range) {
+  const step = range.step === '' || range.step === 'any' ? 1 : parseFloat(range.step);
+  const min = parseFloat(range.min || '0'), max = parseFloat(range.max || '100');
+  const holder = document.createElement('span');
+  range.replaceWith(holder);
+  const f = numField({ min, max, step, value: parseFloat(range.value), input: range });
+  holder.replaceWith(f.el);
+  return f;
+}
+
+/** A typed value clamped to the input's min/max, or `fallback` while the textbox holds no number. */
+export function numValue(input, fallback) {
+  const v = parseFloat(input.value);
+  if (!Number.isFinite(v)) return fallback;
+  return Math.min(Math.max(v, parseFloat(input.min)), parseFloat(input.max));
 }
 
 function fmt(v, step) {

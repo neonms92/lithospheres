@@ -112,8 +112,8 @@
             </select>
             <span id="lightingControls" class="lighting-controls">
               <input autocomplete="off" type="color" id="pLightColor" value="#37aae1" title="Light color">
-              <label title="Brightness">Brightness <input autocomplete="off" type="range" id="pExposure" min="0.2" max="4" step="0.05" value="1.2"></label>
-              <label title="Material opacity">Opacity <input autocomplete="off" type="range" id="pAttenuation" min="0.3" max="4" step="0.05" value="1.4"></label>
+              <span class="lbl" title="Brightness">Brightness <input autocomplete="off" type="range" class="slider-box" id="pExposure" min="0.2" max="4" step="0.05" value="1.2"></span>
+              <span class="lbl" title="Material opacity">Opacity <input autocomplete="off" type="range" class="slider-box" id="pAttenuation" min="0.3" max="4" step="0.05" value="1.4"></span>
             </span>
             <label class="check" id="lightOnLabel"><input autocomplete="off" type="checkbox" id="lightOn" checked> Light on</label>
             <label class="check"><input autocomplete="off" type="checkbox" id="autoRotate" checked> Spin</label>
@@ -233,9 +233,9 @@
                 <label class="check"><input autocomplete="off" type="radio" name="cutFade" value="none"> Hard edge</label>
               </fieldset>
               <label class="check" title="Keep the whole cut inside the image, so it never takes in the empty space past the image's edge"><input autocomplete="off" type="checkbox" id="cutInside" checked> Stay inside the image</label>
-              <label>Fade width <output id="cutFeatherOut"></output>
-                <input autocomplete="off" type="range" id="cutFeather" min="0" max="60" value="25">
-              </label>
+              <div class="field">Fade width %
+                <input autocomplete="off" type="range" class="slider-box" id="cutFeather" min="0" max="60" value="25">
+              </div>
             </div>
           </div>
 
@@ -261,7 +261,7 @@
               <span>Upload Background Image…</span>
             </label>
             <div id="bgImageControls">
-              <label>Zoom <input autocomplete="off" type="range" id="bgZoom" min="0.1" max="5" step="0.01" value="1"></label>
+              <div class="field">Zoom <input autocomplete="off" type="range" class="slider-box" id="bgZoom" min="0.1" max="5" step="0.01" value="1"></div>
               <label class="check" title="Repeat the image left/right so it covers the whole sphere when shifted"><input autocomplete="off" type="checkbox" id="bgWrap" checked> Repeat around sphere</label>
               <div class="row">
                 <button id="bgReset" class="small">Reset position</button>

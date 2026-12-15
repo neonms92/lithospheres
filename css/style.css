@@ -172,9 +172,9 @@ legend { color: var(--muted); font-size: 12px; }
 .numfield-pop input[type="range"] { width: 100%; display: block; }
 .numfield-swatch { flex: 0 0 28px; height: 28px; border-radius: 6px; border: 1px solid var(--line); }
 
-/* Selected-layer settings: name, slider, textbox, copy, paste, link. */
+/* Selected-layer settings: name, textbox (slider pops up), copy, paste, link. */
 .settings { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
-.setting { display: grid; grid-template-columns: 92px minmax(60px, 1fr) 70px auto auto auto; gap: 6px; align-items: center; }
+.setting { display: grid; grid-template-columns: 92px minmax(70px, 140px) auto auto auto; gap: 6px; align-items: center; }
 .setting-name { color: var(--muted); font-size: 12px; }
 .setting input[type="number"] { padding: 4px 6px; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 5px 7px; line-height: 0; }
@@ -210,18 +210,17 @@ legend { color: var(--muted); font-size: 12px; }
   .cut-options { display: grid; grid-template-columns: 120px 1fr; gap: 4px 12px; align-items: start; }
   .cut-options #cutPreview { width: 120px; height: 120px; grid-row: span 2; }
   .cut-options fieldset { margin: 0; }
-  .cut-options > label { grid-column: 1 / -1; }
+  .cut-options > label, .cut-options > .field { grid-column: 1 / -1; }
   .dialog-actions button { flex: 1 1 auto; }
   .cut-list { max-height: 160px; }
-  .setting { grid-template-columns: 1fr 64px auto auto auto; }
-  .setting input[type="range"] { grid-column: 1 / -1; grid-row: 2; }
+  .setting { grid-template-columns: 1fr 90px auto auto auto; }
 }
 
 /* Preview lighting controls, beside "Light on" in the preview header */
 .lighting-controls { display: inline-flex; align-items: center; gap: 10px; }
 .lighting-controls[hidden] { display: none; }
-.lighting-controls label { flex-direction: row; align-items: center; gap: 4px; color: var(--muted); }
-.lighting-controls input[type=range] { width: 80px; }
+.lighting-controls .lbl { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.lighting-controls .numfield input[type=number] { width: 64px; min-width: 0; padding: 4px 6px; }
 .lighting-controls input[type=color] { width: 32px; height: 26px; padding: 0 2px; }
 #btnPasteClipboard { width: 100%; margin-top: 8px; }
 #bgUploadBtn { margin: 6px 0 2px; }
