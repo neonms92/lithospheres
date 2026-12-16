@@ -74,7 +74,7 @@ export const renderCircle = renderCut;
  *   cuts(entry) → cut-out items made from the image      addCut(entry, crop) → new item
  *   removeCut(item)        changed(item)  (crop edited: re-render the item's canvas)
  *   isBackground(entry)    setBackground(entry, on)       bgPanel(entry)  (show/hide image-only controls)
- *   backgroundCanvas()     close(keep, activeItem)
+ *   backgroundCanvas()     close(activeItem)
  */
 export class ImageDialog {
   constructor(root, hooks) {
@@ -88,8 +88,7 @@ export class ImageDialog {
     this.shapeInputs = [...root.querySelectorAll('input[name="cutShape"]')];
     this.modeInputs = [...root.querySelectorAll('input[name="imgMode"]')];
     this.insideInput = q('#cutInside');
-    this.okBtn = q('#cutOk');
-    this.cancelBtn = q('#cutCancel');
+    this.closeBtn = q('#cutClose');
     this.titleEl = q('#imgDlgTitle');
     this.modeSeg = q('#imgModeSeg');
     this.cutPanel = q('#cutPanel');
@@ -158,18 +157,18 @@ export class ImageDialog {
     this.root.focus({ preventScroll: true });
   }
 
-  /** Close the dialog (keep: keep the changes, as Done does). */
-  close(keep = true) { if (this.isOpen) this._close(keep); }
+  /** Close the dialog, keeping its changes (they're one undo step). */
+  close() { if (this.isOpen) this._close(); }
 
-  _close(keep) {
+  _close() {
     this._flushCommit();
-    if (keep) this._remember(this.crop);
+    this._remember(this.crop);
     this.root.hidden = true;
     const active = this.active;
     this.active = null;
     this.entry = null;
     this.img = null;
-    this.hooks.close(keep, active);
+    this.hooks.close(active);
   }
 
   /** Redraw (e.g. after the design changed while the background is shown). */
@@ -591,13 +590,12 @@ export class ImageDialog {
       this._setActive(item);
       this.insideInput.checked = true;
     });
-    this.okBtn.addEventListener('click', () => this._close(true));
-    this.cancelBtn.addEventListener('click', () => this._close(false));
-    // Escape keeps the changes (one Undo takes them all back); Cancel throws them away.
+    // Close (or Escape, or Back) keeps the changes: one Undo takes them all back.
+    this.closeBtn.addEventListener('click', () => this._close());
     this.root.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation(); // the app's own Escape would clear the selection
-      this._close(true);
+      this._close();
     });
     window.addEventListener('resize', () => { if (this.isOpen) { this._layout(); this._fitZoom(); this._constrain(); this._draw(); } });
   }

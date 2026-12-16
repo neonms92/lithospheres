@@ -5,6 +5,7 @@ import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { LAYER_DEFS, LAYER_ORDER, LAYER_CONTROLS, defaultLayers } from './scenery.js';
 import { SpherePreview } from './preview.js';
 import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, MODELS } from './mesh.js';
+import { dialogOpened, showDialog } from './dialogs.js';
 
 const $ = (id) => document.getElementById(id);
 // Every slider is a textbox whose slider pops up while it's focused.
@@ -233,8 +234,7 @@ $('bgUpload').addEventListener('change', async (e) => {
   setBackgroundImage(entry, true);
   renderLibrary();
   markDirty();
-  if (imageDialog.isOpen) imageDialog.open(entry); // same dialog session: Cancel still reverts all of it
-  else openImageDialog(entry);
+  openImageDialog(entry); // if the dialog is open, it switches to the new image (still one undo step)
 });
 
 $('imageUpload').addEventListener('change', async (e) => {
@@ -355,22 +355,21 @@ const imageDialog = new ImageDialog($('cutter'), {
   setBackground: setBackgroundImage,
   bgPanel: (entry) => { $('imgDelete').hidden = !entry; $('bgImageControls').hidden = !entry; $('bgFitLabel').hidden = !entry; $('bgUploadBtn').hidden = !!entry; },
   backgroundCanvas: () => designer.bgCanvas,
-  close: (keep, active) => {
-    const snap = dialogSnap;
-    dialogSnap = null;
-    if (!keep && snap) { restoreSnapshot(snap); return; }
+  close: (active) => {
+    imageDialogClosed?.();
+    imageDialogClosed = null;
     if (active && designer.items.includes(active)) designer.select(active.id);
     renderSelection();
     history.capture(); // everything done in the dialog is one undo step
   },
 });
-let dialogSnap = null;
+let imageDialogClosed = null; // takes the dialog's Back entry off the history
 // Delete image (in the dialog): drop it from the library, and from the background if it was that. Its
 // cut-outs stay on the design. The dialog closes keeping the change, so one Undo brings the image back.
 $('imgDelete').addEventListener('click', () => {
   const entry = imageDialog.entry;
   if (!entry) return;
-  imageDialog.close(true); // records the dialog's own changes first
+  imageDialog.close(); // records the dialog's own changes first
   library = library.filter((x) => x !== entry);
   if (designer.bg.libId === entry.id) { designer.bg.image = null; designer.bg.libId = null; }
   renderLibrary();
@@ -380,9 +379,10 @@ $('imgDelete').addEventListener('click', () => {
 });
 /** Open an image's dialog (null: the Background tile), optionally with one of its cut-outs active. */
 function openImageDialog(entry, active = null) {
+  if (imageDialog.isOpen) { imageDialog.open(entry, active); return; }
   history.flush();
-  dialogSnap = snapshot();
   imageDialog.open(entry, active);
+  imageDialogClosed = dialogOpened(() => imageDialog.close());
 }
 
 // ---------------------------------------------------------------- background
@@ -501,7 +501,8 @@ $('btnAddText').addEventListener('click', async () => {
 
 // ---------------------------------------------------------------- font dialog
 // Font list on the left (searchable, each name drawn in its own font), the text and a preview
-// of the layer on the right. Apply changes every selected text layer.
+// of the layer on the right. Picking a font or typing changes every selected text layer straight
+// away; everything done in the dialog is one undo step, recorded when it closes.
 const fontDialog = $('fontDialog');
 const fontList = $('fontList');
 const fontPreview = $('fontPreview');
@@ -566,13 +567,23 @@ function markCurrentFont() {
     li.setAttribute('aria-selected', String(on));
   }
 }
+/** Put the dialog's font and text on every selected text layer. */
+function applyFontDraft() {
+  const d = fdDraft;
+  if (!d) return;
+  const text = d.text.trim() ? d.text : ' ';
+  for (const it of selItems()) if (it.type === 'text') { it.font = d.font; it.text = text; }
+  designer.changed();
+  syncSelectionInputs();
+}
 async function pickFont(family) {
   if (!fdDraft) return;
   fdDraft.font = family;
   markCurrentFont();
   drawFontPreview();
+  applyFontDraft();
   await ensureFont(family, fdDraft.weight, $('fdStatus'));
-  if (fdDraft?.font === family) drawFontPreview();
+  if (fdDraft?.font === family) { drawFontPreview(); designer.changed(); } // redraw with the loaded font
 }
 function drawFontPreview() {
   if (!fdDraft) return;
@@ -601,7 +612,8 @@ function openFontDialog() {
   $('fontSearch').value = '';
   $('fdStatus').textContent = '';
   renderFontList();
-  fontDialog.showModal();
+  history.flush();
+  showDialog(fontDialog);
   drawFontPreview();
   fontList.querySelector('li.on')?.scrollIntoView({ block: 'center' });
   if (matchMedia('(hover: hover)').matches) $('fontSearch').focus();
@@ -613,20 +625,9 @@ $('fontSearch').addEventListener('input', renderFontList);
 $('fontSearch').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); const li = fontList.querySelector('li[data-font]'); if (li) pickFont(li.dataset.font); }
 });
-$('fdText').addEventListener('input', () => { if (fdDraft) { fdDraft.text = $('fdText').value; drawFontPreview(); } });
-$('fdCancel').addEventListener('click', () => fontDialog.close());
-$('fdApply').addEventListener('click', () => {
-  const d = fdDraft;
-  if (d) {
-    const text = d.text.trim() ? d.text : ' ';
-    const items = selItems().filter((it) => it.type === 'text');
-    for (const it of items) { it.font = d.font; it.text = text; }
-    designer.changed();
-    syncSelectionInputs();
-  }
-  fontDialog.close();
-});
-fontDialog.addEventListener('close', () => { fdDraft = null; });
+$('fdText').addEventListener('input', () => { if (fdDraft) { fdDraft.text = $('fdText').value; drawFontPreview(); applyFontDraft(); } });
+$('fdClose').addEventListener('click', () => fontDialog.close());
+fontDialog.addEventListener('close', () => { fdDraft = null; history.capture(); });
 fontDialog.addEventListener('keydown', (e) => e.stopPropagation());   // keep app shortcuts out of it
 fontDialog.addEventListener('click', (e) => { if (e.target === fontDialog) fontDialog.close(); });
 
@@ -1113,7 +1114,7 @@ function confirmHiddenLayers(what) {
   return confirm(`${n} hidden layer${n > 1 ? 's are' : ' is'} not included in the ${what}. Export anyway?\n\nShow ${n > 1 ? 'them' : 'it'} with the eye button in the Layers list to include ${n > 1 ? 'them' : 'it'}.`);
 }
 const exportDialog = $('exportDialog');
-$('btnExport').addEventListener('click', () => exportDialog.showModal());
+$('btnExport').addEventListener('click', () => showDialog(exportDialog));
 $('exportClose').addEventListener('click', () => exportDialog.close());
 exportDialog.addEventListener('click', (e) => { if (e.target === exportDialog) exportDialog.close(); });
 exportDialog.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); // keep app shortcuts out of it
@@ -1417,7 +1418,7 @@ const history = {
   /** Changes come in bursts (drags, sliders, typing): record a step once they pause. */
   schedule() {
     clearTimeout(this.timer);
-    if (imageDialog.isOpen) { this.timer = null; return; } // the dialog is captured as one step when it closes
+    if (imageDialog.isOpen || fontDialog.open) { this.timer = null; return; } // these dialogs are captured as one step when they close
     this.timer = setTimeout(() => this.capture(), 500);
   },
   flush() { if (this.timer) this.capture(); },
@@ -1504,7 +1505,7 @@ for (const b of document.querySelectorAll('.help-btn')) {
     e.stopPropagation();   // don't fold the section whose header holds it
     $('helpTitle').textContent = b.dataset.helpTitle;
     $('helpBody').replaceChildren($(b.dataset.help).content.cloneNode(true));
-    helpDialog.showModal();
+    showDialog(helpDialog);
   });
 }
 // Click outside the box closes it.
