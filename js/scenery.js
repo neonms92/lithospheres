@@ -290,9 +290,14 @@ export function drawScenery(ctx, layers, W, H, stretchAt, place) {
   if (L.snow?.on) {
     const s = L.snow;
     const r = rng(s.seed);
-    for (const { x, y } of scatter(r, s.amount, W, H * 0.04, H * 0.85)) {
+    // Same random draws as before (layouts per seed are unchanged), then smaller flakes are drawn
+    // first so larger ones sit in front.
+    const flakes = scatter(r, s.amount, W, H * 0.04, H * 0.85).map(({ x, y }) => {
       const rad = s.size * (0.6 + 0.4 * r()) * 1.8; // 3× the original size
-      const rot = r() * Math.PI;
+      return { x, y, rad, rot: r() * Math.PI };
+    });
+    flakes.sort((a, b) => a.rad - b.rad);
+    for (const { x, y, rad, rot } of flakes) {
       place(x, y, rad, rot, (c) => { c.fillStyle = s.color; c.strokeStyle = s.color; snowflake(c, rad); });
     }
   }
