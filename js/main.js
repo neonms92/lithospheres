@@ -1253,6 +1253,7 @@ $('btnNewProject').addEventListener('click', () => {
   // Reset in place (rather than reloading) so New can be undone.
   history.flush();
   restoreSnapshot(freshSnapshot);
+  shuffleScenery();
   designer.setMultiMode(false);
   designer.select(null);
   preview.resetCamera();
@@ -1417,19 +1418,30 @@ window.addEventListener('keydown', (e) => {
 
 // ---------------------------------------------------------------- start
 let freshSnapshot = null;
+// A fresh project (New project, or first visit with nothing saved) gets a new random layout of
+// every scenery layer that's on. Opened and autosaved projects keep their saved seeds.
+function shuffleScenery() {
+  for (const k of LAYER_ORDER) {
+    const L = designer.layers[k];
+    if (L?.on) L.seed = Math.floor(Math.random() * 1e9);
+  }
+}
 (async () => {
   writeParams({}); // defaults, overriding anything the browser restored into the form
   freshSnapshot = snapshot(); // what New project resets to
+  let restored = false;
   try {
     const saved = localStorage.getItem(AUTOSAVE_KEY);
     if (saved) {
       const data = JSON.parse(saved);
       await deserialise(data);
       unsaved = !!data.unsaved;
+      restored = true;
     }
   } catch (err) {
     console.warn('Autosave restore failed', err);
   }
+  if (!restored) shuffleScenery();
   applyParams();
   syncViewControls();
   preview.resetCamera();
@@ -1437,6 +1449,7 @@ let freshSnapshot = null;
   designer.changed();
   renderLayers();
   restoring = false;
+  if (!restored) writeAutosave(); // keep this shuffle over a refresh, like New project does
   history.reset(); // undo starts from the loaded state; the history is never saved
 })();
 
