@@ -92,6 +92,8 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
 .view-row select { flex: 1 1 140px; width: auto; min-width: 0; }
 .size-row label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; flex: 0 0 auto; color: var(--muted); }
 .size-row label.inline input { width: 72px; padding: 4px 6px; }
+.size-row .thickness { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.size-row .thickness input, .size-row #pGamma { width: 58px; padding: 4px 6px; }
 
 /* Export dialog */
 .export-dialog {
@@ -102,7 +104,10 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
 .export-dialog > h2 { display: flex; align-items: center; margin-bottom: 4px; }
 .export-dialog h3 { margin: 14px 0 4px; }
 .export-dialog .reset-model { margin-right: auto; }
-#stlStatus:empty { display: none; }
+#pRelief { width: auto; max-width: 100%; align-self: flex-start; }
+#stlStatus:empty, #thicknessWarn:empty { display: none; }
+#thicknessWarn { margin: 0; color: var(--warn, #f0b35a); }
+.save-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
 
 /* Messages (pasted images, export results, errors) */
 .toast {

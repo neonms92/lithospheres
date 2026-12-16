@@ -84,8 +84,7 @@ function applyParams() {
     const capped = n.overhangDeg < (p.overhang || 60) - 0.5
       ? ` (the cap starts at ${n.overhangDeg.toFixed(0)}° because the neck needs the room)` : '';
     $('modelInfo').textContent = `Neck opening Ø ${(2 * n.rTop).toFixed(1)} mm, hook ring Ø ${(2 * n.rOut).toFixed(1)} mm, total height ${height(n.height)} mm, `
-      + `max overhang ${n.overhangDeg.toFixed(0)}°${capped}. Prints neck-down with the hook ring captured inside. `
-      + 'Two hooks print flat in the opening, curled around each other, each on a print-in-place hinge sunk into the ring: swing one 90° out of the neck and slide the string\'s wire into its mouth from the side.'
+      + `max overhang ${n.overhangDeg.toFixed(0)}°${capped}.`
       + (!n.hooks.fits ? ' ⚠ The hooks need an opening of at least 20 mm.'
         : n.fits ? '' : ' ⚠ The neck is too big for this sphere: increase the diameter or shrink the opening.');
   }
@@ -93,7 +92,8 @@ function applyParams() {
   const warn = [];
   if (p.tMin >= p.tMax) warn.push('Min thickness should be less than max thickness.');
   if (p.tMin < 0.6) warn.push('Walls under 0.6 mm may print poorly.');
-  $('stlStatus').textContent = warn.join(' ');
+  $('thicknessWarn').textContent = warn.join(' ');
+  $('stlStatus').textContent = '';
   markDirty();
 }
 
@@ -1118,9 +1118,9 @@ $('btnExport').addEventListener('click', () => showDialog(exportDialog));
 $('exportClose').addEventListener('click', () => exportDialog.close());
 exportDialog.addEventListener('click', (e) => { if (e.target === exportDialog) exportDialog.close(); });
 exportDialog.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); // keep app shortcuts out of it
-// Model parameters in the Export dialog (preset, sphere and opening Ø live above the preview and keep their values).
+// Model parameters in the Export dialog (preset, sizes, thicknesses and gamma live above the preview and keep their values).
 const EXPORT_PARAMS = ['tealightDiameter', 'tealightClearance', 'ringDepth', 'overhang', 'gap',
-  'tMin', 'tMax', 'collar', 'reliefSide', 'gamma', 'resolution'];
+  'collar', 'reliefSide', 'resolution'];
 $('btnResetModel').addEventListener('click', () => {
   const p = readParams();
   for (const k of EXPORT_PARAMS) p[k] = DEFAULTS[k];
@@ -1236,44 +1236,15 @@ async function deserialise(data) {
   renderSelection();
 }
 
-// Desktop downloads the project file. Phones and tablets share it instead (Web Share API with files:
-// Safari 15+, Chrome for Android 89+). Chrome only shares files whose type is on its allow-list, and JSON
-// isn't, so there the same JSON goes out as a .txt file (Open project reads either). Where nothing can
-// be shared, it falls back to a download.
-const canShareFiles = touchOnly && typeof navigator.canShare === 'function';
-if (canShareFiles) {
-  const b = $('btnSaveProject');
-  b.querySelector('.btn-text').textContent = 'Share project';
-  b.title = 'Share the project file (save it to Files, send it to yourself…)';
-  b.setAttribute('aria-label', 'Share project');
-  b.querySelector('.icon-download').hidden = true;
-  b.querySelector('.icon-share').hidden = false;
-}
+// Everyone (desktop, phones, tablets) downloads the project file.
 function projectSaved() {
   unsaved = false;
   writeAutosave();
 }
-async function shareProject(json, base) {
-  const title = $('projectName').value.trim() || 'Lithospheres project';
-  for (const [ext, type] of [['json', 'application/json'], ['txt', 'text/plain']]) {
-    const file = new File([json], `${base}.${ext}`, { type });
-    if (!navigator.canShare({ files: [file] })) continue;
-    try {
-      await navigator.share({ files: [file], title });
-      projectSaved();
-    } catch (err) {
-      if (err.name !== 'AbortError') alertMsg(`Couldn't share the project: ${err.message}`);
-    }
-    return true;
-  }
-  return false;
-}
-$('btnSaveProject').addEventListener('click', async () => {
+$('btnSaveProject').addEventListener('click', () => {
   const json = JSON.stringify(serialise());
   const base = `${fileBase()}-${stamp()}`;
-  if (canShareFiles && await shareProject(json, base)) return;
   download(new Blob([json], { type: 'application/json' }), `${base}.json`);
-  if (canShareFiles) alertMsg("This browser can't share files, so the project was downloaded instead.");
   projectSaved();
 });
 $('btnOpenProject').addEventListener('click', () => $('projectFile').click());
