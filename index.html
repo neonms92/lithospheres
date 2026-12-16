@@ -209,8 +209,7 @@
       </div>
     </div>
     <div class="font-actions">
-      <button type="button" id="fdCancel">Cancel</button>
-      <button type="button" id="fdApply" class="primary">Apply</button>
+      <button type="button" id="fdClose" class="primary">Close</button>
     </div>
   </dialog>
 
@@ -218,7 +217,7 @@
   <div id="cutter" class="modal" hidden tabindex="-1">
     <div class="modal-box">
       <h2><span id="imgDlgTitle">Image</span> <button type="button" class="help-btn" data-help="help-cutter" data-help-title="Image" aria-label="Help: Image" title="Help">?</button></h2>
-      <template id="help-cutter"><p>Choose <b>Cut-outs</b> to cut circles and rectangles out of this image, or <b>Background</b> to wrap the whole image around the sphere.</p><p>Every cut-out made from the image is listed and outlined on it: pick one (in the list or on the image) to edit it. The active cut-out is blue and stays put while you drag to move the image under it and scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. Pick it again to see the whole image. While “Stay inside the image” is on, the cut can't go past the image's edge. New cuts start with your last shape, size and fade.</p><p>Changes show on the design straight away. <b>Cancel</b> undoes everything done since the dialog opened.</p></template>
+      <template id="help-cutter"><p>Choose <b>Cut-outs</b> to cut circles and rectangles out of this image, or <b>Background</b> to wrap the whole image around the sphere.</p><p>Every cut-out made from the image is listed and outlined on it: pick one (in the list or on the image) to edit it. The active cut-out is blue and stays put while you drag to move the image under it and scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. Pick it again to see the whole image. While “Stay inside the image” is on, the cut can't go past the image's edge. New cuts start with your last shape, size and fade.</p><p>Changes show on the design straight away. To take back everything done in this dialog, close it and press <b>Undo</b> once.</p></template>
       <div class="cutter-body">
         <div class="cut-stage"><canvas id="cutCanvas"></canvas></div>
         <div class="cut-side">
@@ -286,8 +285,7 @@
 
           <div class="row dialog-actions">
             <button id="imgDelete" class="danger delete-image" title="Remove this image from the library. Its cut-outs stay on the design">Delete image</button>
-            <button id="cutCancel" title="Undo everything done since this dialog opened">Cancel</button>
-            <button id="cutOk" class="primary">Done</button>
+            <button id="cutClose" class="primary">Close</button>
           </div>
         </div>
       </div>
