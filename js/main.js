@@ -7,6 +7,7 @@ import { SpherePreview } from './preview.js';
 import { CutawayView } from './cutaway.js';
 import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, MODELS } from './mesh.js';
 import { dialogOpened, showDialog } from './dialogs.js';
+import { buildThicknessTest, testProblem } from './testmodels.js';
 
 const $ = (id) => document.getElementById(id);
 // Every slider is a textbox whose slider pops up while it's focused.
@@ -24,7 +25,7 @@ const paramIds = {
   model: 'pModel', tealightDiameter: 'pTealightDia', tealightClearance: 'pTealightClear',
   ringDepth: 'pRingDepth', opening: 'pOpening', overhang: 'pOverhang', gap: 'pGap',
   diameter: 'pDiameter', tMin: 'pTMin', tMax: 'pTMax', topOpening: 'pTop',
-  collar: 'pCollar', reliefSide: 'pRelief', gamma: 'pGamma', resolution: 'pResolution',
+  collar: 'pCollar', reliefSide: 'pRelief', gamma: 'pGamma', resolution: 'pResolution', testHole: 'pTestHole',
   lightColor: 'pLightColor', exposure: 'pExposure', attenuation: 'pAttenuation',
 };
 
@@ -1127,7 +1128,7 @@ exportDialog.addEventListener('click', (e) => { if (e.target === exportDialog) e
 exportDialog.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); // keep app shortcuts out of it
 // Model parameters in the Export dialog (preset, sizes, thicknesses and gamma live above the preview and keep their values).
 const EXPORT_PARAMS = ['tealightDiameter', 'tealightClearance', 'ringDepth', 'overhang', 'gap',
-  'collar', 'reliefSide', 'resolution'];
+  'collar', 'reliefSide', 'resolution', 'testHole'];
 $('btnResetModel').addEventListener('click', () => {
   const p = readParams();
   for (const k of EXPORT_PARAMS) p[k] = DEFAULTS[k];
@@ -1162,6 +1163,28 @@ $('btnExportStl').addEventListener('click', async () => {
   }
 });
 
+
+// Test prints: built straight from millimetres, without the design or the preview.
+$('btnExportThicknessTest').addEventListener('click', async () => {
+  const p = readParams();
+  const problem = testProblem(p);
+  if (problem) { $('stlStatus').textContent = problem; return; }
+  exportDialog.close();
+  busy('Building thickness test…');
+  await nextFrame();
+  try {
+    const t0 = performance.now();
+    const mesh = buildThicknessTest(p, buildModelMesh, deriveGeometry);
+    const stl = meshToBinarySTL(mesh, 'Lithospheres thickness test');
+    download(new Blob([stl], { type: 'model/stl' }), `thickness-test-${Math.round(p.diameter)}mm-${stamp()}.stl`);
+    alertMsg(`Thickness test exported: ${mesh.triangleCount.toLocaleString()} triangles, ${(stl.byteLength / 1e6).toFixed(1)} MB, built in ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
+  } catch (err) {
+    console.error(err);
+    alertMsg(`Thickness test export failed: ${err.message}`);
+  } finally {
+    busy(null);
+  }
+});
 
 // ---------------------------------------------------------------- save / load
 function serialise() {

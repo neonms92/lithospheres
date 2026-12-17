@@ -3,6 +3,10 @@
 //
 //   cd tools && npm install && npx playwright install chromium-headless-shell
 //   node export-stl.mjs <project.json> [output-dir]
+//   node export-stl.mjs --test thickness [--set pDiameter=40 --set pTestHole=12 …] [output-dir]
+//
+// --test presses that test print's button in the Export dialog instead (no project needed);
+// --set gives any settings field (by its id) a value first.
 //
 // It serves this repo locally, opens the app in headless Chromium with an empty browser
 // profile, opens the project through the app's own Open project button and presses Export STL,
@@ -14,12 +18,20 @@ import { extname, join, resolve, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const [projectArg, outArg = '.'] = process.argv.slice(2);
-if (!projectArg) {
-  console.error('usage: node export-stl.mjs <project.json> [output-dir]');
+const args = process.argv.slice(2), sets = [], pos = [];
+let test = null;
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--test') test = args[++i];
+  else if (args[i] === '--set') sets.push(args[++i].split('='));
+  else pos.push(args[i]);
+}
+const [projectArg, outArg = '.'] = test ? [null, pos[0]] : pos;
+const BUTTONS = { thickness: 'btnExportThicknessTest' };
+if ((!projectArg && !test) || (test && !BUTTONS[test])) {
+  console.error('usage: node export-stl.mjs <project.json> [output-dir]\n       node export-stl.mjs --test thickness [--set id=value …] [output-dir]');
   process.exit(2);
 }
-const project = resolve(projectArg);
+const project = projectArg && resolve(projectArg);
 const outDir = resolve(outArg);
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -51,17 +63,27 @@ try {
 
   await page.goto(url);
   await page.waitForFunction(() => window.lithospheres);
-  await page.locator('#projectFile').setInputFiles(project);
-  // Opening is done when the busy overlay is gone and the name field holds the project's name.
-  const want = JSON.parse(await readFile(project, 'utf8')).name ?? '';
-  await page.waitForFunction((n) => document.getElementById('busy').hidden && document.getElementById('projectName').value === n, want);
+  if (project) {
+    await page.locator('#projectFile').setInputFiles(project);
+    // Opening is done when the busy overlay is gone and the name field holds the project's name.
+    const want = JSON.parse(await readFile(project, 'utf8')).name ?? '';
+    await page.waitForFunction((n) => document.getElementById('busy').hidden && document.getElementById('projectName').value === n, want);
+  }
+  for (const [id, value] of sets) {
+    await page.evaluate(([i, v]) => {
+      const el = document.getElementById(i);
+      if (!el) throw new Error(`no field #${i}`);
+      el.value = v;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }, [id, value]);
+  }
   await page.evaluate(() => document.fonts.ready);
   const fonts = await page.evaluate(() => [...document.fonts].filter((f) => f.status !== 'loaded' && f.status !== 'unloaded').map((f) => `${f.family} ${f.status}`));
   if (fonts.length) console.warn('fonts not loaded:', fonts.join(', '));
 
   await mkdir(outDir, { recursive: true });
   const download = page.waitForEvent('download');
-  await page.evaluate(() => document.getElementById('btnExportStl').click());
+  await page.evaluate((b) => document.getElementById(b).click(), test ? BUTTONS[test] : 'btnExportStl');
   const dl = await download;
   const file = join(outDir, dl.suggestedFilename());
   await dl.saveAs(file);

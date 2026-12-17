@@ -202,7 +202,7 @@ class MeshBuilder {
 }
 
 /** The lithophane shell (sphere + openings, and the cap/neck for the String Light). */
-function buildShell(mb, g, params, sample) {
+function buildShell(mb, g, params, sample, thickness) {
   const res = Math.max(0.1, params.resolution || 0.5);
   const N = Math.max(48, Math.round((2 * Math.PI * g.R) / res));
   const M = Math.max(12, Math.round(((g.theta1 - g.theta0) * g.R) / res));
@@ -212,9 +212,13 @@ function buildShell(mb, g, params, sample) {
   // The relief (tMax - t) is pressed in from the outer skin by (1 - s) and from the inner skin by s,
   // where s is the outside share; the wall is always t thick. Pure inside/outside keeps one skin smooth.
   const share = (theta) => outerShare(g, theta);
-  const outerAt = (u, v, theta) => g.R - share(theta) * (g.tMax - thicknessAt(g, sample(u, v), theta));
+  // A test model gives the thickness in mm directly; collars stay full thickness either way.
+  const tAt = thickness
+    ? (u, v, theta) => (theta <= g.collarTop || theta >= g.collarBottom ? g.tMax : thickness(u, theta))
+    : (u, v, theta) => thicknessAt(g, sample(u, v), theta);
+  const outerAt = (u, v, theta) => g.R - share(theta) * (g.tMax - tAt(u, v, theta));
   const innerAt = (u, v, theta) => {
-    const t = thicknessAt(g, sample(u, v), theta);
+    const t = tAt(u, v, theta);
     return g.R - t + share(theta) * (t - g.tMax);
   };
 
@@ -613,12 +617,13 @@ function buildHookRing(mb, n, res) {
  * Build the complete printable model as one indexed mesh (may contain several shells).
  * @param params  user parameters
  * @param sample  brightness sampler f(u, v)
- * @param opts    { forPrint: flip into print orientation (String Light prints neck-down, wrap seam at the back) }
+ * @param opts    { forPrint: flip into print orientation (String Light prints neck-down, wrap seam at the back),
+ *                  thickness: optional (u, theta) -> wall thickness in mm, used instead of `sample` (test models) }
  */
 export function buildModelMesh(params, sample, opts = {}) {
   const g = deriveGeometry(params);
   const mb = new MeshBuilder();
-  const info = buildShell(mb, g, params, sample);
+  const info = buildShell(mb, g, params, sample, opts.thickness);
   const shellIndexCount = mb.idx.length;
   const hookIndexStart = g.model === 'stringlight' ? buildHookRing(mb, g.neck, Math.max(0.1, params.resolution || 0.5)) : mb.idx.length;
   const positions = new Float32Array(mb.pos);

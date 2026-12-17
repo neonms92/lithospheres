@@ -1,9 +1,10 @@
 // Checks that the exported shell is a closed, consistently oriented (watertight) mesh.
 // Run with: node tests/mesh.test.mjs
-import { buildModelMesh, meshToBinarySTL } from '../js/mesh.js';
+import { buildModelMesh, meshToBinarySTL, deriveGeometry } from '../js/mesh.js';
+import { buildThicknessTest } from '../js/testmodels.js';
 
 function check(label, params, sample, opts) {
-  const m = buildModelMesh(params, sample, opts);
+  const m = opts?.built ?? buildModelMesh(params, sample, opts);
   const I = m.indices, P = m.positions;
   const edges = new Map();
   let vol = 0;
@@ -69,4 +70,9 @@ results.push(
   seamAtBack('tealight seam faces back', base),
   seamAtBack('string light seam faces back', ornament),
 );
+// Test prints: built from millimetres; closed meshes for small and large spheres.
+for (const diameter of [40, 80]) {
+  results.push(check(`thickness test, ${diameter} mm`, { ...base, diameter, reliefSide: 'dynamic', testHole: 12 }, null,
+    { built: buildThicknessTest({ ...base, diameter, reliefSide: 'dynamic', testHole: 12, resolution: 0.5 }, buildModelMesh, deriveGeometry) }));
+}
 if (!results.every(Boolean)) process.exit(1);
