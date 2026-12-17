@@ -671,7 +671,7 @@ const onSel = (id, fn, evt = 'input') => $(id).addEventListener(evt, (e) => {
   for (const it of items) fn(it, e.target);
   designer.changed();
 });
-// ---- per-layer settings: slider + textbox, copy / paste, and "Linked" to the first layer
+// ---- per-layer settings: slider + textbox, copy / paste, and "Linked" to the first layer of the same kind
 const libImage = (it) => library.find((l) => l.id === it.libId)?.img || null;
 const SETTINGS = [
   { key: 'size', label: 'Size', min: 8, max: (it) => (it.type === 'text' ? 600 : SRC_H * 1.5), step: 1,
@@ -694,12 +694,16 @@ const applies = (s, it) => !s.applies || s.applies(it);
 const settingsClip = {};
 let settingRows = {};
 
-/** Linked layers take each linked setting's value from the first (bottom) layer. */
+/** Layers link only to layers of their own kind: image cut-outs to the lowest image cut-out, text to the lowest text. */
+const linkSource = (it) => designer.items.find((x) => x.type === it.type) || null;
+const kindName = (it) => (it.type === 'text' ? 'text layer' : 'image layer');
+
+/** Linked layers take each linked setting's value from the first (lowest) layer of their own kind. */
 function syncLinks() {
-  const [first, ...rest] = designer.items;
-  if (!first) return;
-  for (const it of rest) {
+  for (const it of designer.items) {
     if (!it.links) continue;
+    const first = linkSource(it);
+    if (first === it) continue;
     for (const s of SETTINGS) {
       if (!it.links[s.key] || !applies(s, it) || !applies(s, first)) continue;
       const v = s.get(first);
@@ -721,8 +725,8 @@ function iconButton(icon, title) {
 
 function renderSettings(it) {
   const box = $('selSettings');
-  const isFirst = designer.items[0]?.id === it.id;
-  // Rebuild only when the item (or its first-layer status) changes; otherwise just refresh values.
+  const isFirst = linkSource(it) === it;
+  // Rebuild only when the item (or its first-of-its-kind status) changes; otherwise just refresh values.
   const sig = `${it.id}|${isFirst}|${SETTINGS.map((s) => applies(s, it)).join()}`;
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig;
@@ -740,9 +744,8 @@ function renderSettings(it) {
       const { slider, input: num } = field;
       const apply = (v) => {
         if (!designer.selected || !Number.isFinite(v)) return;
-        const first = designer.items[0];
         for (const cur of selItems()) {
-          if (!applies(s, cur) || (cur !== first && cur.links?.[s.key])) continue; // linked ones follow the first layer
+          if (!applies(s, cur) || (cur !== linkSource(cur) && cur.links?.[s.key])) continue; // linked ones follow the first of their kind
           const max = typeof s.max === 'function' ? s.max(cur) : s.max;
           s.set(cur, Math.min(Math.max(v, s.min), max));
         }
@@ -767,12 +770,12 @@ function renderSettings(it) {
         apply(v);
       });
       row.append(name, field.el, copy, paste);
-      // The first layer has nothing to link to: its button stays in the grid but hidden, so rows line up.
-      const link = iconButton('link', 'Linked: copy this setting from the first layer');
+      // The first layer of its kind has nothing to link to: its button stays in the grid but hidden, so rows line up.
+      const link = iconButton('link', `Link: copy this setting from the first ${kindName(it)}`);
       link.classList.add('link-btn');
       if (isFirst) { link.style.visibility = 'hidden'; link.tabIndex = -1; link.setAttribute('aria-hidden', 'true'); }
       link.addEventListener('click', () => {
-        const targets = selItems().filter((cur) => cur !== designer.items[0]);
+        const targets = selItems().filter((cur) => cur !== linkSource(cur));
         if (!targets.length) return;
         const on = !targets.every((cur) => cur.links?.[s.key]);
         for (const cur of targets) cur.links = { ...(cur.links || {}), [s.key]: on };
@@ -790,14 +793,15 @@ function renderSettings(it) {
     const v = s.get(it);
     r.slider.value = v;
     if (document.activeElement !== r.num) r.num.value = v;
-    // Locked only when every selected layer (other than the first) is linked for this setting.
-    const others = selItems().filter((x) => x !== designer.items[0]);
+    // Locked only when every selected layer (none of them first of its kind) is linked for this setting.
+    const others = selItems().filter((x) => x !== linkSource(x));
     const linked = others.length > 0 && others.length === designer.selectedIds.size && others.every((x) => x.links?.[s.key]);
     r.slider.disabled = r.num.disabled = r.paste.disabled = linked;
     if (r.link) {
       r.link.classList.toggle('on', linked);
       r.link.setAttribute('aria-pressed', String(linked));
-      r.link.title = linked ? 'Linked to the first layer (click to unlink)' : 'Link: copy this setting from the first layer';
+      const kind = new Set(selItems().map((x) => x.type)).size > 1 ? 'layer of its kind' : kindName(it);
+      r.link.title = linked ? `Linked to the first ${kind} (click to unlink)` : `Link: copy this setting from the first ${kind}`;
     }
   }
 }
@@ -962,7 +966,7 @@ $('btnArrange').addEventListener('click', () => {
 {
   const add = designer.addItem.bind(designer);
   designer.addItem = (item) => {
-    // New cut-outs start with every setting linked to the first layer (duplicates keep their own
+    // New cut-outs start with every setting linked to the first image cut-out (duplicates keep their own
     // links) and are arranged automatically. Text stays where it's placed, unlinked.
     const isText = item.type === 'text';
     if (!item.links && !isText) item.links = Object.fromEntries(SETTINGS.map((s) => [s.key, true]));
