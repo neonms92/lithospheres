@@ -548,14 +548,20 @@ function buildHookRing(mb, n, res) {
   for (let k = 0; k < K; k++) { const a = -Math.PI + (2 * Math.PI * k) / K; outer.push([n.rA * Math.cos(a), n.rA * Math.sin(a)]); }
   S.annulusPrism(outer, inner.map((q) => q.p), 0, n.H);
 
-  // The hooks: hook A, then hook B turned 180° about the ring's axis.
+  // The hooks: hook A, then hook B turned 180° about the ring's axis. Their ring-side knuckles
+  // belong to the ring: their triangles are set aside and put before the hooks', so the mesh lists
+  // the ring, then the hooks (the Export dialog's cut-aways colour them apart).
+  const loopStart = mb.idx.length, ringSideIdx = [];
+  const ringSide = (build) => { const s = mb.idx.length; build(); ringSideIdx.push(...mb.idx.splice(s)); };
   const nT = Math.max(24, Math.round((2 * Math.PI * h.r) / (step * 0.5)));
   for (const turn of [1, -1]) {
     const F = frame(turn);
     const yA = -h.ra, zA = h.r, half = h.Lm / 2;
     // Ring-side knuckles with their cone pins (sunk in the ring, which they overlap).
-    F.latheX([[-half - h.ct - h.e, 0], [-half - h.ct - h.e, h.r], [-half - h.ct, h.r], [-half + h.coneH - h.ct, 0]], yA, zA, nT);
-    F.latheX([[half - h.coneH + h.ct, 0], [half + h.ct, h.r], [half + h.ct + h.e, h.r], [half + h.ct + h.e, 0]], yA, zA, nT);
+    ringSide(() => {
+      F.latheX([[-half - h.ct - h.e, 0], [-half - h.ct - h.e, h.r], [-half - h.ct, h.r], [-half + h.coneH - h.ct, 0]], yA, zA, nT);
+      F.latheX([[half - h.coneH + h.ct, 0], [half + h.ct, h.r], [half + h.ct + h.e, h.r], [half + h.ct + h.e, 0]], yA, zA, nT);
+    });
     // Hook knuckle, with a conical pocket at each end for the pins.
     F.latheX([[-half + h.coneH, 0], [-half, h.r], [half, h.r], [half - h.coneH, 0]], yA, zA, nT);
     // Arm from the knuckle into the hole. It sinks into the knuckle only where the knuckle is
@@ -587,6 +593,11 @@ function buildHookRing(mb, n, res) {
     tip.push([cEnd[0] - w * nO[0] - back * tEnd[0], cEnd[1] - w * nO[1] - back * tEnd[1]]);
     F.polyPrism(tip, 0, h.H);
   }
+  const hookIdx = mb.idx.splice(loopStart);
+  for (const i of ringSideIdx) mb.idx.push(i);
+  const hookStart = mb.idx.length;
+  for (const i of hookIdx) mb.idx.push(i);
+  return hookStart; // first index of the hooks (the ring comes before them)
 }
 
 /**
@@ -600,7 +611,7 @@ export function buildModelMesh(params, sample, opts = {}) {
   const mb = new MeshBuilder();
   const info = buildShell(mb, g, params, sample);
   const shellIndexCount = mb.idx.length;
-  if (g.model === 'stringlight') buildHookRing(mb, g.neck, Math.max(0.1, params.resolution || 0.5));
+  const hookIndexStart = g.model === 'stringlight' ? buildHookRing(mb, g.neck, Math.max(0.1, params.resolution || 0.5)) : mb.idx.length;
   const positions = new Float32Array(mb.pos);
   if (opts.forPrint && g.model === 'stringlight') {
     // Rotate 180° about Z (the front–back axis): neck down on the bed, and the design's wrap
@@ -614,6 +625,7 @@ export function buildModelMesh(params, sample, opts = {}) {
     triangleCount: mb.idx.length / 3,
     ...info,
     shellIndexCount,
+    hookIndexStart,
     geometry: g,
   };
 }

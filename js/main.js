@@ -4,6 +4,7 @@ import { numField, sliderBox, numValue, ICONS } from './numfield.js';
 import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { LAYER_DEFS, LAYER_ORDER, LAYER_CONTROLS, defaultLayers } from './scenery.js';
 import { SpherePreview } from './preview.js';
+import { CutawayView } from './cutaway.js';
 import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, MODELS } from './mesh.js';
 import { dialogOpened, showDialog } from './dialogs.js';
 
@@ -69,6 +70,7 @@ function applyParams() {
   $('help-model').content.querySelector('#modelDesc').textContent = MODELS[g.model].description;
   $('tealightFields').hidden = g.model !== 'tealight';
   $('stringlightFields').hidden = g.model !== 'stringlight';
+  $('cutaways').hidden = g.model !== 'stringlight';
   $('collarLabel').hidden = g.model === 'stringlight';
   $('openingLabel').hidden = g.model !== 'stringlight';
   $('topOpeningLabel').hidden = g.model !== 'tealight';
@@ -132,17 +134,14 @@ $('pModel').addEventListener('change', () => {
   if (c) { $('pLightColor').value = c; applyParams(); }
 });
 $('autoRotate').addEventListener('change', (e) => preview.setAutoRotate(e.target.checked));
-$('viewMode').addEventListener('change', (e) => { preview.setViewMode(e.target.value); syncViewControls(); scheduleModelRefresh(0); });
 $('btnResetCamera').addEventListener('click', () => preview.resetCamera());
 function syncViewControls() {
-  const backlit = $('viewMode').value === 'backlit';
-  $('lightOnLabel').hidden = !backlit;
-  $('lightingControls').hidden = !backlit;
   $('lightingControls').style.visibility = $('lightOn').checked ? '' : 'hidden';
 }
 $('lightOn').addEventListener('change', syncViewControls);
 
-// Rebuild the real (draft-resolution) model for the Model / Cut-away views and the String Light cap.
+// Rebuild the real (draft-resolution) String Light model, for the cap in the backlit preview and the
+// Export dialog's cut-aways. The Tealight needs neither.
 let modelTimer = null;
 function scheduleModelRefresh(delay = 250) {
   clearTimeout(modelTimer);
@@ -150,17 +149,17 @@ function scheduleModelRefresh(delay = 250) {
 }
 function refreshModel() {
   const p = readParams();
-  if (preview.viewMode === 'backlit' && p.model !== 'stringlight') return;
+  if (p.model !== 'stringlight') return;
   const data = designer.sctx.getImageData(0, 0, SRC_W, SRC_H).data;
   const sample = makeBrightnessSampler(data, SRC_W, SRC_H);
   const mesh = buildModelMesh({ ...p, resolution: Math.max(p.resolution, 0.9) }, sample);
-  preview.setModelMesh(mesh, mesh.shellIndexCount);
+  preview.setModelMesh(mesh);
+  if (exportDialog.open) showCutaways();
 }
 
 // ---------------------------------------------------------------- design change → preview
 designer.addEventListener('change', () => {
   preview.updateTexture();
-  if (preview.viewMode !== 'backlit') scheduleModelRefresh(400);
   renderLayers();
   markDirty();
 });
@@ -1114,7 +1113,15 @@ function confirmHiddenLayers(what) {
   return confirm(`${n} hidden layer${n > 1 ? 's are' : ' is'} not included in the ${what}. Export anyway?\n\nShow ${n > 1 ? 'them' : 'it'} with the eye button in the Layers list to include ${n > 1 ? 'them' : 'it'}.`);
 }
 const exportDialog = $('exportDialog');
-$('btnExport').addEventListener('click', () => showDialog(exportDialog));
+$('btnExport').addEventListener('click', () => { showDialog(exportDialog); showCutaways(); });
+// Live cut-aways of the String Light's ring capture and hook hinge (made the first time they show).
+let cutaways = null;
+function showCutaways() {
+  const g = deriveGeometry(readParams());
+  if (g.model !== 'stringlight') return;
+  cutaways ||= [new CutawayView($('cutRing'), 'ring'), new CutawayView($('cutHinge'), 'hinge')];
+  for (const v of cutaways) v.setModel(preview.modelGeo, g);
+}
 $('exportClose').addEventListener('click', () => exportDialog.close());
 exportDialog.addEventListener('click', (e) => { if (e.target === exportDialog) exportDialog.close(); });
 exportDialog.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); // keep app shortcuts out of it
