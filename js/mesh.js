@@ -593,7 +593,7 @@ function buildHookRing(mb, n, res) {
  * Build the complete printable model as one indexed mesh (may contain several shells).
  * @param params  user parameters
  * @param sample  brightness sampler f(u, v)
- * @param opts    { forPrint: flip into print orientation (String Light prints neck-down) }
+ * @param opts    { forPrint: flip into print orientation (String Light prints neck-down, wrap seam at the back) }
  */
 export function buildModelMesh(params, sample, opts = {}) {
   const g = deriveGeometry(params);
@@ -603,8 +603,10 @@ export function buildModelMesh(params, sample, opts = {}) {
   if (g.model === 'stringlight') buildHookRing(mb, g.neck, Math.max(0.1, params.resolution || 0.5));
   const positions = new Float32Array(mb.pos);
   if (opts.forPrint && g.model === 'stringlight') {
-    // Rotate 180° about X: neck down on the bed.
-    for (let i = 0; i < positions.length; i += 3) { positions[i + 1] = -positions[i + 1]; positions[i + 2] = -positions[i + 2]; }
+    // Rotate 180° about Z (the front–back axis): neck down on the bed, and the design's wrap
+    // seam stays at the back (−Z here, +Y in the STL), where slicers put a "back" seam.
+    // Turning about X instead would swing the seam round to the front.
+    for (let i = 0; i < positions.length; i += 3) { positions[i] = -positions[i]; positions[i + 1] = -positions[i + 1]; }
   }
   return {
     positions,

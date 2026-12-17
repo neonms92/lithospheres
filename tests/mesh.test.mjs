@@ -52,4 +52,21 @@ const results = [
   check('string light, hinged hooks, 36 mm opening on 120 mm', { ...ornament, diameter: 120, opening: 36 }, pattern),
   check('string light, small sphere (cap follows neck)', { ...ornament, diameter: 50 }, pattern),
 ];
+// The design's wrap seam (u = 0 / 1) must face the back of the bed (+Y in the STL) in print
+// orientation, so a slicer's "back" seam lands in it. Relief on the outside, thick only at the
+// seam, pulls the vertex centroid towards it.
+function seamAtBack(label, params) {
+  const m = buildModelMesh({ ...params, reliefSide: 'outside' }, (u) => (u < 0.08 || u > 0.92 ? 0 : 1), { forPrint: true });
+  const stl = new DataView(meshToBinarySTL(m));
+  let y = 0;
+  const n = stl.getUint32(80, true);
+  for (let t = 0; t < n; t++) for (let k = 1; k <= 3; k++) y += stl.getFloat32(84 + t * 50 + k * 12 + 4, true);
+  const ok = y / (n * 3) > 0;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${label}: wrap seam at ${ok ? 'back (+Y)' : 'front (−Y)'} in the STL`);
+  return ok;
+}
+results.push(
+  seamAtBack('tealight seam faces back', base),
+  seamAtBack('string light seam faces back', ornament),
+);
 if (!results.every(Boolean)) process.exit(1);
