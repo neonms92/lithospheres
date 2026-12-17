@@ -299,7 +299,8 @@ function buildShell(mb, g, params, sample) {
  * y = -ra, z = r, sunk into the ring at the hole's edge; hook B is hook A turned 180° about the
  * ring's axis, so the two nest like a yin-yang. The hinge follows the user's hinge.scad: a knuckle
  * on the hook with a conical pocket at each end, turning on 45° cone pins that stick out of two
- * ring-side knuckles, with nothing crossing the opening. Each hook is a radial arm off its knuckle
+ * ring-side knuckles, with nothing crossing the opening. A thin shaft joins the two pins through a
+ * bore in the hook knuckle. Each hook is a radial arm off its knuckle
  * that turns into a spiral band curling around the hole's centre; swung 90° out of the neck it
  * stands up as a "?" whose mouth opens sideways, along the ring's face.
  */
@@ -308,6 +309,11 @@ export function cupHookLayout(rIn, H, g) {
   const coneH = r;                      // cone pins: 45°, so they print with the axis lying down
   const ct = g * Math.SQRT2;            // axial gap at the cones (g measured square to them)
   const Lm = 2 * coneH + 2;             // hook knuckle length (= arm width along the axis)
+  // A shaft joins the two cone pins through a bore in the hook knuckle, so the pins aren't two
+  // loose tips: about 1.2 mm across, at least 2 lines wide over 2 layers on a 0.4 mm nozzle at
+  // 0.2 mm layers, leaving the knuckle's wall around the bore as thick as the ring depth allows.
+  const rs = Math.min(0.6, Math.max(0.5, r - g - 0.9));
+  const rb = rs + g;                    // bore in the hook knuckle around the shaft
   const e = r;                          // ring-side knuckles beyond the cone pins
   const ra = rIn + r / 2;               // hinge axis distance from the centre (half sunk into the ring)
   const W = Lm / 2 + g;                 // notch in the ring around the hook knuckle: half-width…
@@ -336,7 +342,7 @@ export function cupHookLayout(rIn, H, g) {
   // The ring's flat must reach past the notch and the ring-side knuckles.
   const rNeed = Math.max(Math.hypot(W, ra + back), Math.hypot(Lm / 2 + ct + e, ra + r)) + 1.2;
   const fits = rhoTop - bw / 2 >= 1.25;  // room for the wire inside the curl (2.5 mm across)
-  return { r, coneH, ct, Lm, e, ra, W, back, bw, cg, rho1, theta, rhoTip, rhoTop, rhoAt, rNeed, fits, g, H };
+  return { r, coneH, ct, Lm, rs, rb, e, ra, W, back, bw, cg, rho1, theta, rhoTip, rhoTop, rhoAt, rNeed, fits, g, H };
 }
 
 /** Closed solids in the print frame (x, y on the bed, z up), mapped into the model by `P`. */
@@ -381,16 +387,18 @@ function solids(mb, P) {
     },
     /**
      * Solid of revolution about a line along x through (y, z). profile: [x, radius] points going
-     * round the half-section with the solid on the right (clockwise, radius up); the first and last
-     * points lie on the axis (radius 0).
+     * round the half-section with the solid on the right (clockwise, radius up); either the first
+     * and last points lie on the axis (radius 0), or none does and the profile closes on itself
+     * (a ring-shaped solid, like a tube).
      */
     latheX(profile, y, z, n = 32) {
       const rings = profile.map(([x, r]) => (r <= 0 ? P(x, y, z) : Array.from({ length: n }, (_, j) => {
         const a = (2 * Math.PI * j) / n;
         return P(x, y + r * Math.cos(a), z + r * Math.sin(a));
       })));
-      for (let k = 0; k + 1 < rings.length; k++) {
-        const A = rings[k], B = rings[k + 1];
+      const closed = profile.every(([, r]) => r > 0);
+      for (let k = 0; k + 1 < rings.length + (closed ? 1 : 0); k++) {
+        const A = rings[k], B = rings[(k + 1) % rings.length];
         for (let j = 0; j < n; j++) {
           const j1 = (j + 1) % n;
           if (!Array.isArray(A)) mb.tri(A, B[j1], B[j]);
@@ -553,16 +561,19 @@ function buildHookRing(mb, n, res) {
   for (const turn of [1, -1]) {
     const F = frame(turn);
     const yA = -h.ra, zA = h.r, half = h.Lm / 2;
-    // Ring-side knuckles with their cone pins (sunk in the ring, which they overlap).
-    F.latheX([[-half - h.ct - h.e, 0], [-half - h.ct - h.e, h.r], [-half - h.ct, h.r], [-half + h.coneH - h.ct, 0]], yA, zA, nT);
-    F.latheX([[half - h.coneH + h.ct, 0], [half + h.ct, h.r], [half + h.ct + h.e, h.r], [half + h.ct + h.e, 0]], yA, zA, nT);
-    // Hook knuckle, with a conical pocket at each end for the pins.
-    F.latheX([[-half + h.coneH, 0], [-half, h.r], [half, h.r], [half - h.coneH, 0]], yA, zA, nT);
+    // Ring-side knuckles (sunk in the ring, which they overlap) with their cone pins, joined by a
+    // shaft through the hook knuckle: one solid.
+    const xs = half + h.ct - (h.r - h.rs);  // where each pin narrows to the shaft
+    F.latheX([[-half - h.ct - h.e, 0], [-half - h.ct - h.e, h.r], [-half - h.ct, h.r], [-xs, h.rs],
+      [xs, h.rs], [half + h.ct, h.r], [half + h.ct + h.e, h.r], [half + h.ct + h.e, 0]], yA, zA, nT);
+    // Hook knuckle: a conical pocket at each end for the pins, and a bore between them for the shaft.
+    const inner0 = half - h.coneH, xb = inner0 + h.rb;
+    F.latheX([[-xb, h.rb], [-half, h.r], [half, h.r], [xb, h.rb]], yA, zA, nT);
     // Arm from the knuckle into the hole. It sinks into the knuckle only where the knuckle is
-    // solid, keeping g clear of the cone pins at the pockets' mouths; the side away from the curl is
-    // cut on a diagonal from the knuckle to the band, to keep the hook's mouth wide.
-    const inner0 = half - h.coneH, yArm = -h.rhoAt(0) + h.bw / 2;
-    F.polyPrism([[-half, yA + h.r + h.g], [-inner0, yA + h.g], [inner0, yA + h.g], [half, yA + h.r + h.g], [half, yArm], [0, yArm]], 0, h.H);
+    // solid, keeping g clear of the pins and the shaft; the side away from the curl is cut on a
+    // diagonal from the knuckle to the band, to keep the hook's mouth wide.
+    const yArm = -h.rhoAt(0) + h.bw / 2;
+    F.polyPrism([[-half, yA + h.r + h.g], [-xb, yA + h.rb + h.g], [xb, yA + h.rb + h.g], [half, yA + h.r + h.g], [half, yArm], [0, yArm]], 0, h.H);
     // …turning into a band that curls around the hole's centre, with a round tip.
     const N = Math.max(64, Math.round((h.theta * h.rho1) / (step * 0.5)));
     const at = (sA) => { const a = -Math.PI / 2 + sA, rho = h.rhoAt(sA); return [rho * Math.cos(a), rho * Math.sin(a)]; };
