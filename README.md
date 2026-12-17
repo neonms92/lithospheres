@@ -18,6 +18,7 @@ A browser-only designer for 3D-printable **lithophane spheres**. Everything runs
   - *Tealight* – sits over a tealight. The bottom hole is the tealight diameter (38 mm standard) plus a clearance on each side, cut as a flat ring so it sits level on the table and prints hole-down.
   - *String Light ornament* – hangs from a Christmas light string. A closed sphere, print-in-place and neck-down: a teardrop cap (set by the *max overhang* angle, measured from vertical, default 60°) leads to a neck recessed into the globe, where a hook ring is captured loosely so the ornament spins without twisting the string. The ring's middle is a hole (the *opening* Ø, default 20 mm, at least 20 mm) holding two flat hooks that curl around each other like a yin-yang, turned 180° from each other. Each turns on a print-in-place hinge sunk into the ring at the hole's edge (a knuckle with conical pockets on 45° cone pins, after the hinge.scad design), so nothing crosses the opening. Each swings 90° out of the neck and stands up as a "?" whose mouth opens sideways, so the string's wire slides in from the side. The print-in-place gap defaults to 0.4 mm.
 - **Model settings** – the preset, sphere diameter and opening Ø sit above the preview. Everything else is in the *Export…* dialog, which has a *Reset model parameters* button (back to defaults; preset and sizes stay) and *Export STL*. All of them are saved in the project file. Print parameters there: min/max wall thickness, a solid collar around openings, relief side (inside, outside, shared, or *Dynamic*: inside at the bottom of the print, shared at the equator, outside at the top, so no relief starts in mid-air; it follows each preset's print orientation, String Light neck-down and Tealight on its rim; Dynamic is the default), contrast curve, and STL mesh detail, plus each preset's own sizes.
+- **Test prints** – the Export dialog builds test spheres straight to STL, without the design or preview, for tuning print settings. They print hole-down like a Tealight, with their own *Test hole Ø* (12 mm by default, enough for a mini Christmas bulb). The *thickness test* has a 1.6 mm background, light tests (0.2–0.8 mm) on the left half and dark tests (2.0–4.0 mm) on the right. Each thickness gets a column with a line, an oval and a tiered pine tree running the whole height (so each one prints with the relief inside at the bottom and outside at the top), its value at the equator, and a wedge near the top.
 - **Preview views** – *Backlit*, *Model* (the real printable mesh) and *Cut-away* (sliced in half to show wall thickness and the captured hook ring), plus a *Reset camera* button.
 - **STL export** – closed, watertight binary STL in print orientation (Z-up), with the design's wrap seam (where its left and right edges meet) facing the back of the bed (+Y), so a slicer's *back* seam setting lands in it.
 - **Projects** – *New project* starts over with defaults; work is autosaved in the browser; *Download project* / *Open project* use a portable `.json` file (on phones and tablets *Share project* sends it through the share sheet instead; Chrome can't share `.json` files, so there it goes as a `.txt` file holding the same JSON, which Open project also reads), and the page warns before you leave with changes you haven't saved to a file.
@@ -46,7 +47,10 @@ cd tools
 npm install
 npx playwright install chromium-headless-shell
 node export-stl.mjs path/to/project.json [output-dir]
+node export-stl.mjs --test thickness --set pDiameter=40 --set pTestHole=12 [output-dir]
 ```
+
+`--test` presses a test print's button instead of opening a project, and `--set` fills in any settings field by its id first.
 
 ## Deploying
 
