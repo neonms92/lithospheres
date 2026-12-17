@@ -111,11 +111,6 @@
               <option value="tealight">Tealight</option>
               <option value="stringlight" selected>String Light ornament</option>
             </select>
-            <select autocomplete="off" id="viewMode" title="Preview view">
-              <option value="backlit">Backlit</option>
-              <option value="model">Model</option>
-              <option value="section">Cut-away</option>
-            </select>
           </div>
           <div class="row tight size-row">
             <label class="inline" title="Outside diameter of the sphere">Sphere Ø <input autocomplete="off" type="number" id="pDiameter" value="80" min="30" max="400" step="1"> mm</label>
@@ -149,6 +144,10 @@
   <dialog id="exportDialog" class="export-dialog">
     <h2>Export <button type="button" class="help-btn" data-help="help-model" data-help-title="Model" aria-label="Help: Model" title="Help">?</button></h2>
     <template id="help-model"><p id="modelDesc"></p></template>
+    <div id="cutaways" class="cutaways">
+      <figure><div id="cutRing" class="cutaway-view"></div><figcaption>Ring capture</figcaption></figure>
+      <figure><div id="cutHinge" class="cutaway-view"></div><figcaption>Hook hinge</figcaption></figure>
+    </div>
     <div class="params">
       <h3 id="modelHeading">Model</h3>
       <div class="grid" id="tealightFields">
