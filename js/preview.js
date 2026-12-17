@@ -123,7 +123,7 @@ export class SpherePreview {
 
     this.uniforms = {
       map: { value: this.texture },
-      tMin: { value: 0.8 }, tMax: { value: 3 }, gamma: { value: 1 },
+      tMin: { value: 0.5 }, tMax: { value: 4 }, gamma: { value: 1 },
       mu: { value: 1.4 }, exposure: { value: 1.2 },
       collarTop: { value: -1 }, collarBottom: { value: 10 }, thetaStart: { value: 0 }, thetaRange: { value: Math.PI },
       lightColor: { value: new THREE.Color(1.0, 0.85, 0.65) },
