@@ -60,12 +60,15 @@ export function textShape(text, height) {
 // ---------------------------------------------------------------- shared helpers
 export const TEST_DEFAULTS = { testHole: 12 };
 
-/** Model parameters for a test sphere: the Tealight shape with the test hole and no top opening. */
-export function testParams(p, tMin, tMax) {
+/**
+ * Model parameters for a test sphere: the Tealight shape with the test hole and no top opening.
+ * `extra` overrides anything else (e.g. switching height compensation off).
+ */
+export function testParams(p, tMin, tMax, extra = {}) {
   return {
     ...p, model: 'tealight', topOpening: 0, gamma: 1,
     tealightDiameter: Math.max(0, p.testHole ?? TEST_DEFAULTS.testHole), tealightClearance: 0,
-    tMin, tMax,
+    tMin, tMax, ...extra,
   };
 }
 
@@ -142,15 +145,110 @@ export function thicknessTestFn(g, spec = THICKNESS_TEST) {
  * (sphere diameter, test hole, collar, relief side, mesh detail). Its own thicknesses replace min/max.
  */
 export function buildThicknessTest(p, buildModelMesh, deriveGeometry, spec = THICKNESS_TEST) {
-  const params = testParams(p, Math.min(...spec.light), Math.max(...spec.dark));
+  // Raw millimetres: no height compensation.
+  const params = testParams(p, Math.min(...spec.light), Math.max(...spec.dark), { topBright: 1, bottomDark: 1 });
   const g = deriveGeometry(params);
   const res = Math.max(0.1, params.resolution || 0.35);
   return buildModelMesh(params, null, { forPrint: true, thickness: smoothed(thicknessTestFn(g, spec), g.R, res) });
 }
 
+// ---------------------------------------------------------------- gamma test
+export const GAMMA_TEST = {
+  gammas: [0.6, 0.8, 1.0, 1.25, 1.6, 2.0],
+  // Back half: a vertical pair per gamma (a bar bright at the top beside its mirror, bright at the
+  // bottom), so a difference between the two shows up-down variance rather than the curve.
+  barLat: 50,      // the gradients run from -barLat to +barLat (degrees)
+  barW: 5,         // gradient width, mm
+  pairGap: 1.2,    // between the two bars of a pair, mm
+  border: 0.6,     // dark (max thickness) border round every bar, mm
+  tick: 0.6,       // shared tick lines at the quarters, mm
+  labelLat: 58, labelH: 3.8,   // above the pairs: the flat base ring cuts the sphere off near -58°
+  // Front half: the same curve (the dialog's gamma) three times, left bright to right dark, at the
+  // top, the equator and the bottom, to check the height compensation: they should match.
+  stripLats: [47, 0, -47],
+  stripLen: 52, stripH: 8, spur: 2, stripLabelH: 5,
+};
+
+/** A gamma as a label: 1 → "1.0", 1.25 → "1.25". */
+const gammaText = (gm) => (Math.round(gm * 100) % 10 ? gm.toFixed(2) : gm.toFixed(1));
+
+/**
+ * Gamma test: gradients through the dialog's min/max thickness (with height compensation), on a
+ * background at the linear midpoint of the two. See GAMMA_TEST for the layout.
+ * @param g  geometry from deriveGeometry(testParams(p, p.tMin, p.tMax))
+ * @param rangeAt  mesh.js rangeAt (local min/max)
+ * @param gamma  the dialog's gamma, for the three horizontal strips
+ * @returns (u, theta) -> wall thickness in mm
+ */
+export function gammaTestFn(g, rangeAt, gamma, spec = GAMMA_TEST) {
+  const R = g.R, rad = DEG;
+  const n = spec.gammas.length, slot = 180 / n;
+  const pairs = spec.gammas.map((gm, i) => ({
+    lon: 90 + slot * (i + 0.5), gm, label: textShape(gammaText(gm), spec.labelH),
+  }));
+  const yB = R * spec.barLat * rad;
+  const ticks = [0, 1, 2, 3, 4].map((k) => -yB + (k * yB) / 2);
+  const stripLabel = textShape(gammaText(gamma), spec.stripLabelH);
+  const B = spec.border, L = spec.stripLen, H = spec.stripH;
+  const curve = (r, b, gm) => r.tMax - Math.pow(Math.min(Math.max(b, 0), 1), gm) * (r.tMax - r.tMin);
+  return (u, theta) => {
+    const r = rangeAt(g, theta);
+    const bg = (r.tMin + r.tMax) / 2;
+    const lat = 90 - theta / rad;
+    const cosl = Math.cos(lat * rad);
+    let lon = (u - 0.5) * 360;                       // 0 = front, ±180 = back (the seam)
+    if (Math.abs(lon) <= 90) {
+      // Front: three horizontal strips.
+      const x = R * lon * rad * cosl;                // mm from the front meridian, + to the right
+      for (const sl of spec.stripLats) {
+        const y = R * (lat - sl) * rad;              // mm from the strip's centre line
+        const inX = Math.abs(x) <= L / 2, inY = Math.abs(y) <= H / 2;
+        if (inX && inY) return curve(r, 1 - (x + L / 2) / L, gamma);
+        if (Math.abs(x) <= L / 2 + B && Math.abs(y) <= H / 2 + B) return r.tMax;      // border
+        if (Math.abs(y) <= H / 2 + B + spec.spur) {                                     // quarter spurs
+          for (let k = 0; k <= 4; k++) if (Math.abs(x - (-L / 2 + (k * L) / 4)) <= spec.tick / 2) return r.tMax;
+        }
+        if (sl === 0 && stripLabel.inside(x + L / 2 + B + 2 + stripLabel.width / 2, y)) return r.tMax;
+      }
+      return bg;
+    }
+    // Back: vertical pairs; lon runs 90…270 from the viewer's left to right (seeing the back).
+    if (lon < 0) lon += 360;
+    const y = R * lat * rad;                         // mm up from the equator
+    const p = pairs[Math.min(n - 1, Math.max(0, Math.floor((lon - 90) / slot)))];
+    const x = R * (lon - p.lon) * rad * cosl;        // mm across the pair, + to the viewer's right
+    const half = (spec.barW + spec.pairGap) / 2;
+    for (const side of [-1, 1]) {
+      const dx = Math.abs(x - side * half);
+      if (dx <= spec.barW / 2 && Math.abs(y) <= yB) {
+        const f = (y + yB) / (2 * yB);               // 0 at the bottom, 1 at the top
+        return curve(r, side < 0 ? f : 1 - f, p.gm); // left: bright at the top; right: its mirror
+      }
+      if (dx <= spec.barW / 2 + B && Math.abs(y) <= yB + B) return r.tMax;
+    }
+    if (lon > 91 && lon < 269 && ticks.some((ty) => Math.abs(y - ty) <= spec.tick / 2)) return r.tMax;
+    if (p.label.inside(x, R * (lat - spec.labelLat) * rad)) return r.tMax;
+    return bg;
+  };
+}
+
+/**
+ * The gamma test as a mesh in print orientation: the dialog's min/max thickness, gamma and height
+ * compensation, with sphere Ø, test hole, collar, relief side and mesh detail as for the thickness test.
+ */
+export function buildGammaTest(p, buildModelMesh, deriveGeometry, rangeAt, spec = GAMMA_TEST) {
+  const params = testParams(p, p.tMin, p.tMax);
+  const g = deriveGeometry(params);
+  const res = Math.max(0.1, params.resolution || 0.35);
+  const fn = gammaTestFn(g, rangeAt, p.gamma > 0 ? p.gamma : 1, spec);
+  return buildModelMesh(params, null, { forPrint: true, thickness: smoothed(fn, g.R, res) });
+}
+
 /** Problems that make a test sphere unprintable, as a message (or '' if it's fine). */
-export function testProblem(p) {
+export function testProblem(p, kind = 'thickness') {
   const hole = p.testHole ?? TEST_DEFAULTS.testHole;
   if (hole > 0.6 * p.diameter) return `The test hole (${hole} mm) is too big for a ${p.diameter} mm sphere: keep it under ${(0.6 * p.diameter).toFixed(0)} mm.`;
+  if (kind === 'gamma' && p.diameter < 70) return `The gamma test needs a sphere of at least 70 mm (it is laid out for 80 mm).`;
+  if (kind === 'gamma' && p.tMin >= p.tMax) return 'Min thickness must be less than max thickness.';
   return '';
 }

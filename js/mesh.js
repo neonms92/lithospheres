@@ -137,6 +137,9 @@ export function deriveGeometry(p) {
     collarTop: theta0 > 0 ? theta0 + collarAng : -1,
     collarBottom: theta1 < Math.PI ? theta1 - collarAng : 10,
     gamma: p.gamma > 0 ? p.gamma : 1,
+    // Height compensation (see rangeAt): 1 = off.
+    topBright: p.topBright > 0 ? p.topBright : 1,
+    bottomDark: p.bottomDark > 0 ? p.bottomDark : 1,
     reliefSide: ['outside', 'shared', 'dynamic'].includes(p.reliefSide) ? p.reliefSide : 'inside',
   };
 }
@@ -151,12 +154,32 @@ export function outerShare(g, theta) {
   switch (g.reliefSide) {
     case 'outside': return 1;
     case 'shared': return 0.5;
-    case 'dynamic': {
-      const c = Math.cos(theta);
-      return g.model === 'stringlight' ? (1 - c) / 2 : (1 + c) / 2;
-    }
+    case 'dynamic': return printHeight(g, theta);
     default: return 0;
   }
+}
+
+/**
+ * Height in the print orientation at polar angle theta, from 0 (on the bed) to 1 (the top), as
+ * (1 ± cos θ) / 2: the String Light prints neck-down (upside down), the Tealight sits on its rim.
+ */
+export function printHeight(g, theta) {
+  const c = Math.cos(theta);
+  return g.model === 'stringlight' ? (1 - c) / 2 : (1 + c) / 2;
+}
+
+/**
+ * Min and max wall thickness at polar angle theta, after height compensation. Printed and lit, the
+ * top of a sphere shows more contrast per mm than the bottom: its thin walls glow brighter and its
+ * thick walls block more light. To keep the same range everywhere, the min (white) is scaled up
+ * towards the top by topBright and the max (black) is scaled up towards the bottom by bottomDark,
+ * both blending with the print height. At the bottom the min is as set, at the top the max is.
+ */
+export function rangeAt(g, theta) {
+  const h = printHeight(g, theta);
+  const tMax = Math.min(g.tMax * (1 + ((g.bottomDark ?? 1) - 1) * (1 - h)), g.R * 0.5);
+  const tMin = Math.min(g.tMin * (1 + ((g.topBright ?? 1) - 1) * h), tMax);
+  return { tMin, tMax };
 }
 
 /** Design-canvas v (0 = top edge = north pole, 1 = bottom edge = south pole) for a polar angle. */
@@ -191,7 +214,8 @@ export function makeBrightnessSampler(rgba, w, h) {
 export function thicknessAt(g, brightness, theta) {
   if (theta <= g.collarTop || theta >= g.collarBottom) return g.tMax;
   const b = Math.pow(Math.min(Math.max(brightness, 0), 1), g.gamma);
-  return g.tMax - b * (g.tMax - g.tMin);
+  const r = rangeAt(g, theta);
+  return r.tMax - b * (r.tMax - r.tMin);
 }
 
 /** Small indexed-mesh builder that drops degenerate triangles. */
@@ -211,15 +235,19 @@ function buildShell(mb, g, params, sample, thickness) {
   const isPole = (theta) => theta < 1e-9 || theta > Math.PI - 1e-9;
   // The relief (tMax - t) is pressed in from the outer skin by (1 - s) and from the inner skin by s,
   // where s is the outside share; the wall is always t thick. Pure inside/outside keeps one skin smooth.
+  // tMax is the local max (height compensation), except in collars, which keep the plain max so
+  // their edges meet the flat openings and the String Light cap exactly.
   const share = (theta) => outerShare(g, theta);
+  const isCollar = (theta) => theta <= g.collarTop || theta >= g.collarBottom;
+  const refMax = (theta) => (isCollar(theta) ? g.tMax : rangeAt(g, theta).tMax);
   // A test model gives the thickness in mm directly; collars stay full thickness either way.
   const tAt = thickness
-    ? (u, v, theta) => (theta <= g.collarTop || theta >= g.collarBottom ? g.tMax : thickness(u, theta))
+    ? (u, v, theta) => (isCollar(theta) ? g.tMax : thickness(u, theta))
     : (u, v, theta) => thicknessAt(g, sample(u, v), theta);
-  const outerAt = (u, v, theta) => g.R - share(theta) * (g.tMax - tAt(u, v, theta));
+  const outerAt = (u, v, theta) => g.R - share(theta) * (refMax(theta) - tAt(u, v, theta));
   const innerAt = (u, v, theta) => {
     const t = tAt(u, v, theta);
-    return g.R - t + share(theta) * (t - g.tMax);
+    return g.R - t + share(theta) * (t - refMax(theta));
   };
 
   // A row is an array of N vertex indices (a pole row repeats one vertex N times).
