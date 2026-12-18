@@ -5,9 +5,9 @@ import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { LAYER_DEFS, LAYER_ORDER, LAYER_CONTROLS, defaultLayers } from './scenery.js';
 import { SpherePreview } from './preview.js';
 import { CutawayView } from './cutaway.js';
-import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, MODELS } from './mesh.js';
+import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, rangeAt, MODELS } from './mesh.js';
 import { dialogOpened, showDialog } from './dialogs.js';
-import { buildThicknessTest, testProblem } from './testmodels.js';
+import { buildThicknessTest, buildGammaTest, testProblem } from './testmodels.js';
 
 const $ = (id) => document.getElementById(id);
 // Every slider is a textbox whose slider pops up while it's focused.
@@ -26,6 +26,7 @@ const paramIds = {
   ringDepth: 'pRingDepth', opening: 'pOpening', overhang: 'pOverhang', gap: 'pGap',
   diameter: 'pDiameter', tMin: 'pTMin', tMax: 'pTMax', topOpening: 'pTop',
   collar: 'pCollar', reliefSide: 'pRelief', gamma: 'pGamma', resolution: 'pResolution', testHole: 'pTestHole',
+  topBright: 'pTopBright', bottomDark: 'pBottomDark',
   lightColor: 'pLightColor', exposure: 'pExposure', attenuation: 'pAttenuation',
 };
 
@@ -1197,7 +1198,7 @@ exportDialog.addEventListener('click', (e) => { if (e.target === exportDialog) e
 exportDialog.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); // keep app shortcuts out of it
 // Model parameters in the Export dialog (preset, sizes, thicknesses and gamma live above the preview and keep their values).
 const EXPORT_PARAMS = ['tealightDiameter', 'tealightClearance', 'ringDepth', 'overhang', 'gap',
-  'collar', 'reliefSide', 'resolution', 'testHole'];
+  'collar', 'reliefSide', 'resolution', 'testHole', 'topBright', 'bottomDark'];
 $('btnResetModel').addEventListener('click', () => {
   const p = readParams();
   for (const k of EXPORT_PARAMS) p[k] = DEFAULTS[k];
@@ -1234,26 +1235,33 @@ $('btnExportStl').addEventListener('click', async () => {
 
 
 // Test prints: built straight from millimetres, without the design or the preview.
-$('btnExportThicknessTest').addEventListener('click', async () => {
+const TESTS = {
+  thickness: { name: 'Thickness test', build: (p) => buildThicknessTest(p, buildModelMesh, deriveGeometry) },
+  gamma: { name: 'Gamma test', build: (p) => buildGammaTest(p, buildModelMesh, deriveGeometry, rangeAt) },
+};
+async function exportTest(kind) {
+  const { name, build } = TESTS[kind];
   const p = readParams();
-  const problem = testProblem(p);
+  const problem = testProblem(p, kind);
   if (problem) { $('stlStatus').textContent = problem; return; }
   exportDialog.close();
-  busy('Building thickness test…');
+  busy(`Building ${name.toLowerCase()}…`);
   await nextFrame();
   try {
     const t0 = performance.now();
-    const mesh = buildThicknessTest(p, buildModelMesh, deriveGeometry);
-    const stl = meshToBinarySTL(mesh, 'Lithospheres thickness test');
-    download(new Blob([stl], { type: 'model/stl' }), `thickness-test-${Math.round(p.diameter)}mm-${stamp()}.stl`);
-    alertMsg(`Thickness test exported: ${mesh.triangleCount.toLocaleString()} triangles, ${(stl.byteLength / 1e6).toFixed(1)} MB, built in ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
+    const mesh = build(p);
+    const stl = meshToBinarySTL(mesh, `Lithospheres ${name.toLowerCase()}`);
+    download(new Blob([stl], { type: 'model/stl' }), `${kind}-test-${Math.round(p.diameter)}mm-${stamp()}.stl`);
+    alertMsg(`${name} exported: ${mesh.triangleCount.toLocaleString()} triangles, ${(stl.byteLength / 1e6).toFixed(1)} MB, built in ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
   } catch (err) {
     console.error(err);
-    alertMsg(`Thickness test export failed: ${err.message}`);
+    alertMsg(`${name} export failed: ${err.message}`);
   } finally {
     busy(null);
   }
-});
+}
+$('btnExportThicknessTest').addEventListener('click', () => exportTest('thickness'));
+$('btnExportGammaTest').addEventListener('click', () => exportTest('gamma'));
 
 // ---------------------------------------------------------------- save / load
 function serialise() {

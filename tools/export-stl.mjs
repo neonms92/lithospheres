@@ -3,7 +3,7 @@
 //
 //   cd tools && npm install && npx playwright install chromium-headless-shell
 //   node export-stl.mjs <project.json> [output-dir]
-//   node export-stl.mjs --test thickness [--set pDiameter=40 --set pTestHole=12 …] [output-dir]
+//   node export-stl.mjs --test thickness|gamma [--set pDiameter=40 --set pTestHole=12 …] [output-dir]
 //
 // --test presses that test print's button in the Export dialog instead (no project needed);
 // --set gives any settings field (by its id) a value first.
@@ -26,9 +26,9 @@ for (let i = 0; i < args.length; i++) {
   else pos.push(args[i]);
 }
 const [projectArg, outArg = '.'] = test ? [null, pos[0]] : pos;
-const BUTTONS = { thickness: 'btnExportThicknessTest' };
+const BUTTONS = { thickness: 'btnExportThicknessTest', gamma: 'btnExportGammaTest' };
 if ((!projectArg && !test) || (test && !BUTTONS[test])) {
-  console.error('usage: node export-stl.mjs <project.json> [output-dir]\n       node export-stl.mjs --test thickness [--set id=value …] [output-dir]');
+  console.error('usage: node export-stl.mjs <project.json> [output-dir]\n       node export-stl.mjs --test thickness|gamma [--set id=value …] [output-dir]');
   process.exit(2);
 }
 const project = projectArg && resolve(projectArg);

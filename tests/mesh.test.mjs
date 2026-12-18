@@ -1,7 +1,7 @@
 // Checks that the exported shell is a closed, consistently oriented (watertight) mesh.
 // Run with: node tests/mesh.test.mjs
-import { buildModelMesh, meshToBinarySTL, deriveGeometry } from '../js/mesh.js';
-import { buildThicknessTest } from '../js/testmodels.js';
+import { buildModelMesh, meshToBinarySTL, deriveGeometry, rangeAt } from '../js/mesh.js';
+import { buildThicknessTest, buildGammaTest, gammaTestFn, testParams } from '../js/testmodels.js';
 
 function check(label, params, sample, opts) {
   const m = opts?.built ?? buildModelMesh(params, sample, opts);
@@ -74,5 +74,41 @@ results.push(
 for (const diameter of [40, 80]) {
   results.push(check(`thickness test, ${diameter} mm`, { ...base, diameter, reliefSide: 'dynamic', testHole: 12 }, null,
     { built: buildThicknessTest({ ...base, diameter, reliefSide: 'dynamic', testHole: 12, resolution: 0.5 }, buildModelMesh, deriveGeometry) }));
+}
+// Height compensation: min × topBright at the top, max × bottomDark at the bottom, off at 1.
+{
+  const comp = { ...base, tMin: 0.5, tMax: 4, topBright: 1.6, bottomDark: 1.5 };
+  const g = deriveGeometry(comp), gs = deriveGeometry({ ...comp, model: 'stringlight', opening: 16, overhang: 60, gap: 0.4 });
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  const off = deriveGeometry({ ...base, tMin: 0.5, tMax: 4 });
+  const ok = near(rangeAt(g, 0).tMin, 0.8) && near(rangeAt(g, 0).tMax, 4) && near(rangeAt(g, Math.PI).tMin, 0.5)
+    && near(rangeAt(g, Math.PI).tMax, 6) && near(rangeAt(g, Math.PI / 2).tMin, 0.65) && near(rangeAt(g, Math.PI / 2).tMax, 5)
+    && near(rangeAt(gs, 0).tMax, 6) && near(rangeAt(gs, Math.PI).tMin, 0.8) // the String Light prints upside down
+    && [0, 1, 2, 3].every((i) => near(rangeAt(off, i).tMin, 0.5) && near(rangeAt(off, i).tMax, 4));
+  console.log(`${ok ? 'PASS' : 'FAIL'} height compensation ranges`);
+  results.push(ok);
+  for (const relief of ['inside', 'outside', 'shared', 'dynamic']) {
+    results.push(check(`height compensation, tealight, relief ${relief}`, { ...comp, reliefSide: relief }, pattern));
+  }
+  results.push(check('height compensation, string light, dynamic, print orientation',
+    { ...comp, ...ornament, tMin: 0.5, tMax: 4, topBright: 1.6, bottomDark: 1.5, reliefSide: 'dynamic' }, pattern, { forPrint: true }));
+}
+// Gamma test: closed mesh, every thickness inside the local range, the background at its midpoint.
+{
+  const gp = { ...base, tMin: 0.5, tMax: 4, gamma: 1, topBright: 1.6, bottomDark: 1.5, reliefSide: 'dynamic', testHole: 12 };
+  results.push(check('gamma test, 80 mm', gp, null, { built: buildGammaTest({ ...gp, resolution: 0.5 }, buildModelMesh, deriveGeometry, rangeAt) }));
+  const g = deriveGeometry(testParams(gp, gp.tMin, gp.tMax));
+  const fn = gammaTestFn(g, rangeAt, 1);
+  let inRange = true, bgOk = true;
+  for (let i = 1; i < 200; i++) for (let j = 0; j < 400; j++) {
+    const theta = g.theta0 + ((g.theta1 - g.theta0) * i) / 200, t = fn(j / 400, theta), r = rangeAt(g, theta);
+    if (t < r.tMin - 1e-9 || t > r.tMax + 1e-9) inRange = false;
+  }
+  for (const theta of [0.3, Math.PI / 2 + 0.6, 2.6]) {
+    const r = rangeAt(g, theta);
+    if (Math.abs(fn(0.5 + 80 / 360, theta) - (r.tMin + r.tMax) / 2) > 1e-9) bgOk = false; // front, outside the strips
+  }
+  console.log(`${inRange && bgOk ? 'PASS' : 'FAIL'} gamma test thicknesses within range, background at the midpoint`);
+  results.push(inRange && bgOk);
 }
 if (!results.every(Boolean)) process.exit(1);
