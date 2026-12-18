@@ -112,3 +112,42 @@ for (const diameter of [40, 80]) {
   results.push(inRange && bgOk);
 }
 if (!results.every(Boolean)) process.exit(1);
+
+// ---- auto contrast
+{
+  const { contrastLevels, thicknessAt } = await import('../js/mesh.js');
+  const W = 256, H = 128;
+  const img = (fn) => {
+    const a = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const v = fn(x, y), j = (y * W + x) * 4;
+      a[j] = a[j + 1] = a[j + 2] = v; a[j + 3] = 255;
+    }
+    return a;
+  };
+  const g = deriveGeometry({ model: 'tealight', diameter: 80, tMin: 0.5, tMax: 4, collar: 3, tealightDiameter: 12, tealightClearance: 0, gamma: 1 });
+  // Mid-grey ramp 64..191 across x: levels land near the ends of the ramp.
+  const ramp = contrastLevels(img((x) => 64 + Math.floor((x / W) * 128)), W, H, g, 0.005);
+  const ok1 = Math.abs(ramp.lo - 64 / 255) < 0.01 && Math.abs(ramp.hi - 192 / 255) < 0.01;
+  console.log(`${ok1 ? 'PASS' : 'FAIL'} contrast levels of a 64..191 ramp: ${ramp.lo.toFixed(3)}..${ramp.hi.toFixed(3)}`);
+  // A few black specks under the clip don't move lo.
+  const specks = contrastLevels(img((x, y) => (x === 5 && y === 60 ? 0 : 64 + Math.floor((x / W) * 128))), W, H, g, 0.005);
+  const ok2 = Math.abs(specks.lo - ramp.lo) < 0.005;
+  console.log(`${ok2 ? 'PASS' : 'FAIL'} specks under the clip are ignored`);
+  // Flat image: no stretch.
+  const flat = contrastLevels(img(() => 128), W, H, g, 0.005);
+  const ok3 = flat.lo === 0 && flat.hi === 1;
+  console.log(`${ok3 ? 'PASS' : 'FAIL'} flat image keeps 0..1`);
+  // Black only in the collar/hole rows (bottom of the image) doesn't count.
+  const holeRows = contrastLevels(img((x, y) => (y >= H - 2 ? 0 : 64 + Math.floor((x / W) * 128))), W, H, g, 0.005);
+  const ok4 = Math.abs(holeRows.lo - ramp.lo) < 0.005;
+  console.log(`${ok4 ? 'PASS' : 'FAIL'} rows outside the printed band are ignored`);
+  // Thickness: the stretched ends reach min and max; off = unchanged.
+  const gOn = deriveGeometry({ ...g, model: 'tealight', diameter: 80, tMin: 0.5, tMax: 4, collar: 3, tealightDiameter: 12, tealightClearance: 0, gamma: 1, topBright: 1, bottomDark: 1, autoContrast: 'on', levels: ramp });
+  const gOff = deriveGeometry({ model: 'tealight', diameter: 80, tMin: 0.5, tMax: 4, collar: 3, tealightDiameter: 12, tealightClearance: 0, gamma: 1, topBright: 1, bottomDark: 1, autoContrast: 'off', levels: ramp });
+  const eq = Math.PI / 2;
+  const ok5 = Math.abs(thicknessAt(gOn, ramp.lo, eq) - 4) < 1e-9 && Math.abs(thicknessAt(gOn, ramp.hi, eq) - 0.5) < 1e-9
+    && Math.abs(thicknessAt(gOff, 0.25, eq) - (4 - 0.25 * 3.5)) < 1e-9;
+  console.log(`${ok5 ? 'PASS' : 'FAIL'} auto contrast maps lo/hi to max/min thickness, off is unchanged`);
+  if (!(ok1 && ok2 && ok3 && ok4 && ok5)) process.exitCode = 1;
+}

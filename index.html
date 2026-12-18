@@ -125,8 +125,6 @@
           <div class="row tight">
             <span id="lightingControls" class="lighting-controls">
               <input autocomplete="off" type="color" id="pLightColor" value="#37aae1" title="Light color">
-              <span class="lbl" title="Brightness">Brightness <input autocomplete="off" type="range" class="slider-box" id="pExposure" min="0.2" max="4" step="0.05" value="1.2"></span>
-              <span class="lbl" title="Material opacity">Opacity <input autocomplete="off" type="range" class="slider-box" id="pAttenuation" min="0.3" max="4" step="0.05" value="1.4"></span>
             </span>
             <label class="check" id="lightOnLabel"><input autocomplete="off" type="checkbox" id="lightOn" checked> Light on</label>
             <label class="check"><input autocomplete="off" type="checkbox" id="autoRotate" checked> Spin</label>
@@ -173,6 +171,13 @@
         </label>
         <label title="Height compensation: the min (white) thickness is multiplied by this at the top of the print, blending to as set at the bottom, so the top's thin walls glow no brighter than the bottom's (1 = off)">Top brights × <input autocomplete="off" type="number" id="pTopBright" value="1.6" min="0.5" max="3" step="0.05"></label>
         <label title="Height compensation: the max (black) thickness is multiplied by this at the bottom of the print, blending to as set at the top, so the bottom's thick walls are as dark as the top's (1 = off)">Bottom darks × <input autocomplete="off" type="number" id="pBottomDark" value="1.5" min="0.5" max="3" step="0.05"></label>
+        <label title="Stretch the design's brightness so its darkest tones print at max thickness and its brightest at min, ignoring the clipped share of the printed area at each end (weighted by area on the sphere). Applied before gamma, in the preview and the STL.">Auto contrast
+          <select autocomplete="off" id="pAutoContrast">
+            <option value="off">Off</option>
+            <option value="on" selected>On</option>
+          </select>
+        </label>
+        <label title="Auto contrast: share of the printed area allowed to clip to pure black, and the same to pure white, so a few specks don't stop the stretch">Contrast clip (%) <input autocomplete="off" type="number" id="pContrastClip" value="0.5" min="0" max="10" step="0.1"></label>
         <label class="wide">STL mesh detail
           <select autocomplete="off" id="pResolution">
             <option value="0.8">Draft (0.8 mm)</option>

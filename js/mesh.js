@@ -141,7 +141,39 @@ export function deriveGeometry(p) {
     topBright: p.topBright > 0 ? p.topBright : 1,
     bottomDark: p.bottomDark > 0 ? p.bottomDark : 1,
     reliefSide: ['outside', 'shared', 'dynamic'].includes(p.reliefSide) ? p.reliefSide : 'inside',
+    // Auto contrast (see contrastLevels): brightness lumLo..lumHi is stretched to 0..1.
+    ...(p.autoContrast === 'on' && p.levels ? { lumLo: p.levels.lo, lumHi: p.levels.hi } : { lumLo: 0, lumHi: 1 }),
   };
+}
+
+/** Rec. 709 luminance of an RGBA pixel, 0..1: the brightness every lithophane thickness comes from. */
+const lumAt = (rgba, j) => (0.2126 * rgba[j] + 0.7152 * rgba[j + 1] + 0.0722 * rgba[j + 2]) / 255;
+
+/**
+ * Auto contrast levels: the brightness below which `clip` of the printed area is darker (lo) and
+ * above which `clip` is brighter (hi). Only rows the model prints as lithophane count (not openings,
+ * the String Light cap or solid collars), each weighted by its area on the sphere (sin θ), so the
+ * stretched-out rows near the poles don't outvote the equator. A nearly flat image gets 0..1.
+ */
+export function contrastLevels(rgba, w, h, g, clip = 0.005) {
+  const BINS = 1024;
+  const hist = new Float64Array(BINS);
+  const from = Math.max(g.theta0, g.collarTop), to = Math.min(g.theta1, g.collarBottom);
+  let total = 0;
+  for (let y = 0; y < h; y++) {
+    const theta = g.vTheta0 + ((y + 0.5) / h) * (g.vTheta1 - g.vTheta0);
+    if (theta <= from || theta >= to) continue;
+    const wt = Math.sin(theta);
+    for (let x = 0, j = y * w * 4; x < w; x++, j += 4) hist[Math.min(BINS - 1, Math.floor(lumAt(rgba, j) * BINS))] += wt;
+    total += wt * w;
+  }
+  if (!total) return { lo: 0, hi: 1 };
+  const c = Math.min(Math.max(clip, 0), 0.25) * total;
+  let lo = 0, hi = BINS - 1;
+  for (let acc = 0; lo < BINS - 1 && (acc += hist[lo]) <= c; ) lo++;
+  for (let acc = 0; hi > 0 && (acc += hist[hi]) <= c; ) hi--;
+  const L = lo / BINS, H = (hi + 1) / BINS;
+  return H - L < 0.05 ? { lo: 0, hi: 1 } : { lo: L, hi: H };
 }
 
 /**
@@ -195,7 +227,7 @@ export function vOfTheta(g, theta) {
 export function makeBrightnessSampler(rgba, w, h) {
   const lum = new Float32Array(w * h);
   for (let i = 0, j = 0; i < lum.length; i++, j += 4) {
-    lum[i] = (0.2126 * rgba[j] + 0.7152 * rgba[j + 1] + 0.0722 * rgba[j + 2]) / 255;
+    lum[i] = lumAt(rgba, j);
   }
   return (u, v) => {
     let x = u * w - 0.5;
@@ -213,7 +245,8 @@ export function makeBrightnessSampler(rgba, w, h) {
 /** Thickness (mm) at a point, from brightness: bright = thin, dark = thick. */
 export function thicknessAt(g, brightness, theta) {
   if (theta <= g.collarTop || theta >= g.collarBottom) return g.tMax;
-  const b = Math.pow(Math.min(Math.max(brightness, 0), 1), g.gamma);
+  const s = (brightness - (g.lumLo ?? 0)) / ((g.lumHi ?? 1) - (g.lumLo ?? 0));
+  const b = Math.pow(Math.min(Math.max(s, 0), 1), g.gamma);
   const r = rangeAt(g, theta);
   return r.tMax - b * (r.tMax - r.tMin);
 }

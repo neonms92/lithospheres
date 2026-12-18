@@ -19,7 +19,7 @@ const vertexShader = /* glsl */ `
 
 const fragmentShader = /* glsl */ `
   uniform sampler2D map;
-  uniform float tMin, tMax, gamma, mu, exposure;
+  uniform float tMin, tMax, gamma, mu, exposure, lumLo, lumHi;
   uniform float collarTop, collarBottom, thetaStart, thetaRange;
   uniform vec3 lightColor;
   uniform float lightOn;
@@ -29,7 +29,7 @@ const fragmentShader = /* glsl */ `
 
   void main() {
     vec3 src = texture2D(map, vUv).rgb;
-    float lum = dot(src, vec3(0.2126, 0.7152, 0.0722));
+    float lum = (dot(src, vec3(0.2126, 0.7152, 0.0722)) - lumLo) / (lumHi - lumLo); // auto contrast
     float theta = thetaStart + vUv.y * thetaRange;
     float t = tMax - pow(clamp(lum, 0.0, 1.0), gamma) * (tMax - tMin);
     if (theta <= collarTop || theta >= collarBottom) t = tMax;
@@ -123,8 +123,8 @@ export class SpherePreview {
 
     this.uniforms = {
       map: { value: this.texture },
-      tMin: { value: 0.5 }, tMax: { value: 4 }, gamma: { value: 1 },
-      mu: { value: 1.4 }, exposure: { value: 1.2 },
+      tMin: { value: 0.5 }, tMax: { value: 4 }, gamma: { value: 1 }, lumLo: { value: 0 }, lumHi: { value: 1 },
+      mu: { value: 2 }, exposure: { value: 1 }, // fixed preview material opacity and brightness
       collarTop: { value: -1 }, collarBottom: { value: 10 }, thetaStart: { value: 0 }, thetaRange: { value: Math.PI },
       lightColor: { value: new THREE.Color(1.0, 0.85, 0.65) },
       lightOn: { value: 1 },
@@ -252,8 +252,7 @@ export class SpherePreview {
     u.tMin.value = g.tMin; u.tMax.value = g.tMax; u.gamma.value = g.gamma;
     u.collarTop.value = g.collarTop; u.collarBottom.value = g.collarBottom;
     u.thetaStart.value = g.vTheta0; u.thetaRange.value = g.vTheta1 - g.vTheta0;
-    u.mu.value = p.attenuation;
-    u.exposure.value = p.exposure;
+    u.lumLo.value = g.lumLo; u.lumHi.value = g.lumHi;
     u.lightOn.value = p.lightOn ? 1 : 0;
     u.lightColor.value.set(p.lightColor);
     this._lightOn = !!p.lightOn;

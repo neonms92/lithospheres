@@ -5,7 +5,7 @@ import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { LAYER_DEFS, LAYER_ORDER, LAYER_CONTROLS, defaultLayers } from './scenery.js';
 import { SpherePreview } from './preview.js';
 import { CutawayView } from './cutaway.js';
-import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, rangeAt, MODELS } from './mesh.js';
+import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, rangeAt, contrastLevels, MODELS } from './mesh.js';
 import { dialogOpened, showDialog } from './dialogs.js';
 import { buildThicknessTest, buildGammaTest, testProblem } from './testmodels.js';
 
@@ -27,7 +27,8 @@ const paramIds = {
   diameter: 'pDiameter', tMin: 'pTMin', tMax: 'pTMax', topOpening: 'pTop',
   collar: 'pCollar', reliefSide: 'pRelief', gamma: 'pGamma', resolution: 'pResolution', testHole: 'pTestHole',
   topBright: 'pTopBright', bottomDark: 'pBottomDark',
-  lightColor: 'pLightColor', exposure: 'pExposure', attenuation: 'pAttenuation',
+  autoContrast: 'pAutoContrast', contrastClip: 'pContrastClip',
+  lightColor: 'pLightColor',
 };
 
 function readParams() {
@@ -63,8 +64,35 @@ function writeParams(p) {
   }
 }
 
-function applyParams() {
+// Auto contrast levels of the current design (recomputed when the design or the model changes).
+let levels = null, levelsKey = '';
+function updateLevels() {
   const p = readParams();
+  if (p.autoContrast !== 'on') { levels = null; return; }
+  const g = deriveGeometry(p);
+  levels = contrastLevels(designer.sctx.getImageData(0, 0, SRC_W, SRC_H).data, SRC_W, SRC_H, g, p.contrastClip / 100);
+  levelsKey = JSON.stringify([p.autoContrast, p.contrastClip, g.theta0, g.theta1, g.collarTop, g.collarBottom]);
+}
+// Re-measure after edits settle (reading the whole design back is too slow for every drag frame).
+let levelsTimer = null;
+function scheduleLevels() {
+  clearTimeout(levelsTimer);
+  levelsTimer = setTimeout(() => {
+    const before = levels && levels.lo + ',' + levels.hi;
+    updateLevels();
+    if ((levels && levels.lo + ',' + levels.hi) !== before) { applyParams(); scheduleModelRefresh(); }
+  }, 120);
+}
+/** Parameters plus the design's auto contrast levels: what the preview and the STL are built from. */
+function designParams() {
+  const p = readParams();
+  const g = deriveGeometry(p);
+  if (p.autoContrast === 'on' && JSON.stringify([p.autoContrast, p.contrastClip, g.theta0, g.theta1, g.collarTop, g.collarBottom]) !== levelsKey) updateLevels();
+  return { ...p, levels: p.autoContrast === 'on' ? levels : null };
+}
+
+function applyParams() {
+  const p = designParams();
   const g = deriveGeometry(p);
   designer.guides = g;
   designer.redrawDisplay();
@@ -150,7 +178,7 @@ function scheduleModelRefresh(delay = 250) {
   modelTimer = setTimeout(refreshModel, delay);
 }
 function refreshModel() {
-  const p = readParams();
+  const p = designParams();
   if (p.model !== 'stringlight') return;
   const data = designer.sctx.getImageData(0, 0, SRC_W, SRC_H).data;
   const sample = makeBrightnessSampler(data, SRC_W, SRC_H);
@@ -162,6 +190,7 @@ function refreshModel() {
 // ---------------------------------------------------------------- design change → preview
 designer.addEventListener('change', () => {
   preview.updateTexture();
+  scheduleLevels();
   renderLayers();
   markDirty();
 });
@@ -1198,7 +1227,7 @@ exportDialog.addEventListener('click', (e) => { if (e.target === exportDialog) e
 exportDialog.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); // keep app shortcuts out of it
 // Model parameters in the Export dialog (preset, sizes, thicknesses and gamma live above the preview and keep their values).
 const EXPORT_PARAMS = ['tealightDiameter', 'tealightClearance', 'ringDepth', 'overhang', 'gap',
-  'collar', 'reliefSide', 'resolution', 'testHole', 'topBright', 'bottomDark'];
+  'collar', 'reliefSide', 'resolution', 'testHole', 'topBright', 'bottomDark', 'autoContrast', 'contrastClip'];
 $('btnResetModel').addEventListener('click', () => {
   const p = readParams();
   for (const k of EXPORT_PARAMS) p[k] = DEFAULTS[k];
@@ -1215,10 +1244,11 @@ $('btnExportStl').addEventListener('click', async () => {
   await nextFrame();
   try {
     designer.renderSource();
+    updateLevels();
     const data = designer.sctx.getImageData(0, 0, SRC_W, SRC_H).data;
     const sample = makeBrightnessSampler(data, SRC_W, SRC_H);
     const t0 = performance.now();
-    const mesh = buildModelMesh(p, sample, { forPrint: true });
+    const mesh = buildModelMesh(designParams(), sample, { forPrint: true });
     busy(`Writing STL (${mesh.triangleCount.toLocaleString()} triangles)…`);
     await nextFrame();
     const stl = meshToBinarySTL(mesh);
@@ -1295,7 +1325,7 @@ async function deserialise(data) {
   }
   $('projectName').value = typeof data.name === 'string' ? data.name : '';
   syncTitle();
-  writeParams(data.params || {});
+  writeParams({ autoContrast: 'off', ...(data.params || {}) }); // projects from before auto contrast keep their look
   designer.bg.color = data.bg?.color || '#ffffff';
   designer.bg.fit = data.bg?.fit || 'cover';
   designer.bg.libId = data.bg?.libId ?? null;
