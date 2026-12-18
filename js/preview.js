@@ -124,7 +124,7 @@ export class SpherePreview {
     this.uniforms = {
       map: { value: this.texture },
       tMin: { value: 0.5 }, tMax: { value: 4 }, gamma: { value: 1 }, lumLo: { value: 0 }, lumHi: { value: 1 },
-      mu: { value: 2 }, exposure: { value: 1 }, // fixed preview material opacity and brightness
+      mu: { value: 1.4 }, exposure: { value: 1 }, // fixed preview material opacity and brightness
       collarTop: { value: -1 }, collarBottom: { value: 10 }, thetaStart: { value: 0 }, thetaRange: { value: Math.PI },
       lightColor: { value: new THREE.Color(1.0, 0.85, 0.65) },
       lightOn: { value: 1 },

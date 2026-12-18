@@ -1221,8 +1221,9 @@ function showCutaways() {
 $('exportClose').addEventListener('click', () => exportDialog.close());
 exportDialog.addEventListener('click', (e) => { if (e.target === exportDialog) exportDialog.close(); });
 exportDialog.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); // keep app shortcuts out of it
-// Model parameters reset by Reset model parameters (the preset, sizes, thicknesses and gamma keep their values).
-const EXPORT_PARAMS = ['tealightDiameter', 'tealightClearance', 'ringDepth', 'overhang', 'gap',
+// Everything in the Export dialog, which Reset model parameters puts back to its default (the preset stays).
+const EXPORT_PARAMS = ['diameter', 'opening', 'topOpening', 'tMin', 'tMax', 'gamma',
+  'tealightDiameter', 'tealightClearance', 'ringDepth', 'overhang', 'gap',
   'collar', 'reliefSide', 'resolution', 'testHole', 'topBright', 'bottomDark', 'autoContrast', 'contrastClip'];
 $('btnResetModel').addEventListener('click', () => {
   const p = readParams();
