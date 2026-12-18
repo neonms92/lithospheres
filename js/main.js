@@ -94,7 +94,7 @@ function applyParams() {
   scheduleModelRefresh();
   const warn = [];
   if (p.tMin >= p.tMax) warn.push('Min thickness should be less than max thickness.');
-  if (p.tMin < 0.6) warn.push('Walls under 0.6 mm may print poorly.');
+  if (p.tMin < 0.5) warn.push('Walls under 0.5 mm may print poorly.');
   $('thicknessWarn').textContent = warn.join(' ');
   $('stlStatus').textContent = '';
   markDirty();
