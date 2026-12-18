@@ -267,7 +267,10 @@
               </fieldset>
               <label class="check" title="Keep the whole cut inside the image, so it never takes in the empty space past the image's edge"><input autocomplete="off" type="checkbox" id="cutInside" checked> Stay inside the image</label>
               <div class="field">Fade width %
-                <input autocomplete="off" type="range" class="slider-box" id="cutFeather" min="0" max="60" value="25">
+                <span class="feather-row">
+                  <input autocomplete="off" type="range" class="slider-box" id="cutFeather" min="0" max="60" value="25">
+                  <button type="button" id="cutFeatherLink" class="small icon-btn link-btn" aria-label="Link fade width to the first image layer" title="Link: copy this setting from the first image layer"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6.5 9.5l3-3M7 4.5l1.2-1.2a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.2 1.2a2.8 2.8 0 0 1-4-4L5 7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+                </span>
               </div>
               <button type="button" class="small levels-btn" id="cutLevelsBtn" title="Black point, midtones and white point of this cut-out, on its brightness histogram">Levels…</button>
             </div>

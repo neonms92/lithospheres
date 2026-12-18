@@ -123,7 +123,7 @@ export const renderCircle = renderCut;
  *   isBackground(entry)    setBackground(entry, on)       bgPanel(entry)  (show/hide image-only controls)
  *   backgroundCanvas()     close(activeItem)
  *   bgLevels() / setBgLevels(levels or null)  (the background image's own levels)
- *   featherSet(item)       (its fade width was edited)
+ *   featherLink(item) → {show, linked}   toggleFeatherLink(item)  (fade width's link to the first cut-out)
  */
 export class ImageDialog {
   constructor(root, hooks) {
@@ -137,6 +137,7 @@ export class ImageDialog {
     this.shapeInputs = [...root.querySelectorAll('input[name="cutShape"]')];
     this.modeInputs = [...root.querySelectorAll('input[name="imgMode"]')];
     this.insideInput = q('#cutInside');
+    this.featherLinkBtn = q('#cutFeatherLink');
     this.closeBtn = q('#cutClose');
     this.titleEl = q('#imgDlgTitle');
     this.modeSeg = q('#imgModeSeg');
@@ -251,6 +252,7 @@ export class ImageDialog {
       if (!c.shape) c.shape = 'circle';
       if (!c.w) c.w = c.h = c.r * 2;
       this.featherInput.value = c.feather;
+      this._syncFeatherLink();
       this.fadeInputs.forEach((i) => (i.checked = i.value === c.fade));
       this.shapeInputs.forEach((i) => (i.checked = i.value === c.shape));
       // On unless this cut already reaches past the image's edge.
@@ -258,6 +260,19 @@ export class ImageDialog {
     }
     this.cutOptions.hidden = !item;
     if (redraw) { this._layout(); this._fitZoom(); this._renderList(); this._draw(); }
+  }
+
+  /** Fade width's link button and lock, as in the layer card: locked while linked to the first cut-out. */
+  _syncFeatherLink() {
+    const { show, linked } = this.hooks.featherLink(this.active);
+    const b = this.featherLinkBtn;
+    b.style.visibility = show ? '' : 'hidden';
+    b.tabIndex = show ? 0 : -1;
+    b.classList.toggle('on', linked);
+    b.setAttribute('aria-pressed', String(linked));
+    b.title = linked ? 'Linked to the first image layer (click to unlink)' : 'Link: copy this setting from the first image layer';
+    this.featherInput.disabled = linked;
+    if (this.crop) this.featherInput.value = this.crop.feather;
   }
 
   /** Re-render the active cut-out onto the design, a moment after the last change. */
@@ -778,7 +793,6 @@ export class ImageDialog {
     this.featherInput.addEventListener('input', () => {
       if (!this.crop) return;
       this.crop.feather = numValue(this.featherInput, this.crop.feather);
-      this.hooks.featherSet?.(this.active); // a linked fade width is set on the layer it follows
       this._draw();
       this._commit();
     });
@@ -793,6 +807,14 @@ export class ImageDialog {
       this._edited();
     }));
     this.insideInput.addEventListener('change', () => { if (this.crop) this._edited(); });
+    this.featherLinkBtn.addEventListener('click', () => {
+      if (!this.active) return;
+      this._flushCommit();
+      this.hooks.toggleFeatherLink(this.active);
+      this._syncFeatherLink();
+      this._renderList();
+      this._draw();
+    });
     this.modeInputs.forEach((i) => i.addEventListener('change', () => {
       if (!i.checked || !this.entry || i.value === this.mode) return;
       this._flushCommit();
