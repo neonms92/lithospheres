@@ -199,23 +199,28 @@ async function normaliseUpload(file) {
   return { img: await loadImage(src), src };
 }
 
-/** Add images to the library, then open the first new one's dialog. */
+/**
+ * Add images to the library, each with a default cut-out (a centred circle, or the last cut's
+ * remembered shape, size and fade) so it shows up on the sphere straight away, then open the first
+ * new one's dialog with that cut-out active.
+ */
 async function addFilesToLibrary(files) {
-  let added = 0, first = null;
+  let added = 0, first = null, firstCut = null;
   for (const file of files) {
     if (!file.type.startsWith('image/')) continue;
     try {
       const { img, src } = await normaliseUpload(file);
       const entry = { id: newId(), name: file.name || 'Pasted image', img, src };
       library.push(entry);
-      first ||= entry;
+      const cut = addDefaultCut(entry);
+      if (!first) { first = entry; firstCut = cut; }
       added++;
     } catch (err) {
       alertMsg(`Couldn't read ${file.name || 'the pasted image'}.`);
     }
   }
   if (added) { renderLibrary(); markDirty(); }
-  if (first && !imageDialog.isOpen) openImageDialog(first);
+  if (first && !imageDialog.isOpen) openImageDialog(first, firstCut);
   return added;
 }
 
@@ -318,9 +323,21 @@ function syncLibrary() {
 }
 designer.addEventListener('change', () => { syncLibrary(); imageDialog.redraw(); });
 
+/**
+ * A new image's default cut-out. It is marked `autoCut` until its crop is edited, so switching the
+ * image to the background can take it away again.
+ */
+function addDefaultCut(entry) {
+  const item = imageDialog.hooks.addCut(entry, imageDialog.defaultCrop(entry.img));
+  item.autoCut = true;
+  return item;
+}
+
 /** Use a library image as the background (replacing any other), or stop using it. */
 function setBackgroundImage(entry, on) {
   if (on) {
+    // An image used as the background doesn't need its untouched default cut-out.
+    for (const it of designer.items.filter((x) => x.libId === entry.id && x.autoCut)) designer.removeItem(it.id);
     designer.bg.image = entry.img;
     designer.bg.libId = entry.id;
     // A photo background starts with the sample scenery off (it can be turned back on over it).
@@ -347,6 +364,7 @@ const imageDialog = new ImageDialog($('cutter'), {
   },
   removeCut: (item) => designer.removeItem(item.id),
   changed: (item) => {
+    if (item) delete item.autoCut; // recut by hand: keep it even if the image becomes the background
     const entry = item && library.find((l) => l.id === item.libId);
     if (entry && designer.items.includes(item)) item.canvas = renderCut(entry.img, item.crop);
     designer.changed();
@@ -839,7 +857,7 @@ $('selUp').addEventListener('click', () => shiftSelected(1));
 $('selDown').addEventListener('click', () => shiftSelected(-1));
 /** Add a copy of a layer, offset a little, and return it. */
 function duplicateItem(it) {
-  const copy = { ...it, crop: it.crop && { ...it.crop }, links: it.links && { ...it.links }, id: newId(), x: (it.x + 60) % SRC_W, y: Math.min(it.y + 40, SRC_H) };
+  const copy = { ...it, autoCut: undefined, fitShrink: undefined, crop: it.crop && { ...it.crop }, links: it.links && { ...it.links }, id: newId(), x: (it.x + 60) % SRC_W, y: Math.min(it.y + 40, SRC_H) };
   designer.addItem(copy);
   return copy;
 }
@@ -890,28 +908,21 @@ window.addEventListener('keydown', (e) => {
 // runs automatically after each item is added.
 let autoArrange = true;
 let arrangedAt = new Map(); // id -> [x, y] where Arrange put it
-function arrangeLayers(items = designer.items, fresh = true) {
+function arrangeLayers(items = designer.items, fresh = true, shrink = false) {
   const n = items.length;
   if (!n) return;
   const gap = SRC_W / n;
-  const sizes = items.map((it) => designer.halfSize(it));
   const rot = (it) => ((it.rotation || 0) * Math.PI) / 180;
-  // Each item's half-extent sideways and up/down on the canvas (before the round-on-sphere stretch).
-  const reach = items.map((it, i) => Math.abs(sizes[i][0] * Math.cos(rot(it))) + Math.abs(sizes[i][1] * Math.sin(rot(it))));
-  const height = items.map((it, i) => Math.abs(sizes[i][0] * Math.sin(rot(it))) + Math.abs(sizes[i][1] * Math.cos(rot(it))));
-  // Round cut-outs only need to clear each other's circles, so they can tuck in closer than boxes.
-  const radius = items.map((it, i) => (it.type === 'circle' && it.crop?.shape !== 'rect' ? Math.min(sizes[i][0], sizes[i][1]) : null));
-  const PAD = 6;
-  // Vertical distance two neighbours (`gap` apart sideways) need so they don't overlap, where the
-  // canvas is stretched sideways by `st`. 0 if they already clear each other.
-  const needDy = (i, j, st) => {
-    const dx = gap / st; // horizontal distance in unstretched terms
-    if (radius[i] != null && radius[j] != null) {
-      const r = radius[i] + radius[j] + PAD;
-      return dx >= r ? 0 : Math.sqrt(r * r - dx * dx);
+  const round = items.map((it) => it.type === 'circle' && it.crop?.shape !== 'rect');
+  if (shrink) {
+    // Cut-outs this shrank before (and nobody resized since) start again from their own size, so an
+    // odd count, which crowds the seam, doesn't keep them small once another one arrives.
+    for (const it of items) {
+      if (it.fitShrink && Math.abs(it.size - it.fitShrink.to) < 0.5) it.size = it.fitShrink.from;
+      delete it.fitShrink;
     }
-    return reach[i] + reach[j] + PAD <= dx ? 0 : height[i] + height[j] + PAD;
-  };
+  }
+  const PAD = 6;
   // Alternate raised and lowered only as far as the tightest neighbouring pair needs. Pairs on the
   // same level (only across the seam when the count is odd) can't be helped by this.
   const pairs = [];
@@ -921,12 +932,66 @@ function arrangeLayers(items = designer.items, fresh = true) {
   const yTop = (g.theta0 / Math.PI) * SRC_H, yBottom = (g.theta1 / Math.PI) * SRC_H;
   // Stay well inside the printed band (clear of the String Light cap or the tealight opening).
   const maxOffset = Math.min(SRC_H * 0.22, (SRC_H / 2 - yTop) * 0.6, (yBottom - SRC_H / 2) * 0.6);
-  let offset = 0;
-  for (let iter = 0; iter < 4; iter++) {
-    // Off the equator the canvas stretches sideways a little more, so re-check at the new offset.
-    const st = designer.stretchAt(SRC_H / 2 - offset);
-    const want = Math.max(0, ...pairs.map(([i, j]) => needDy(i, j, st))) / 2;
-    offset = Math.min(want, maxOffset);
+  // The stagger needed with round cut-outs capped at size `cap` (and with `fullStagger`, the most
+  // allowed); with `shrink`, `over` is how far the closest two round cut-outs still overlap.
+  const layout = (cap = Infinity, fullStagger = false) => {
+    const sizes = items.map((it, i) => designer.halfSize(it).map((v) => (round[i] ? v * Math.min(1, cap / it.size) : v)));
+    // Each item's half-extent sideways and up/down on the canvas (before the round-on-sphere stretch).
+    const reach = items.map((it, i) => Math.abs(sizes[i][0] * Math.cos(rot(it))) + Math.abs(sizes[i][1] * Math.sin(rot(it))));
+    const height = items.map((it, i) => Math.abs(sizes[i][0] * Math.sin(rot(it))) + Math.abs(sizes[i][1] * Math.cos(rot(it))));
+    // Round cut-outs only need to clear each other's circles, so they can tuck in closer than boxes.
+    const radius = items.map((it, i) => (round[i] ? Math.min(sizes[i][0], sizes[i][1]) : null));
+    // Vertical distance two neighbours (`gap` apart sideways) need so they don't overlap, where the
+    // canvas is stretched sideways by `st`. 0 if they already clear each other.
+    const needDy = (i, j, st) => {
+      const dx = gap / st; // horizontal distance in unstretched terms
+      if (radius[i] != null && radius[j] != null) {
+        const r = radius[i] + radius[j] + PAD;
+        return dx >= r ? 0 : Math.sqrt(r * r - dx * dx);
+      }
+      return reach[i] + reach[j] + PAD <= dx ? 0 : height[i] + height[j] + PAD;
+    };
+    let offset = 0, want = 0;
+    for (let iter = 0; iter < 4; iter++) {
+      // Off the equator the canvas stretches sideways a little more, so re-check at the new offset.
+      const st = designer.stretchAt(SRC_H / 2 - offset);
+      want = Math.max(0, ...pairs.map(([i, j]) => needDy(i, j, st))) / 2;
+      offset = fullStagger ? maxOffset : Math.min(want, maxOffset);
+    }
+    if (!shrink) return { offset, over: 0 };
+    // How far the closest two round cut-outs still overlap once placed (any two, not only
+    // neighbours: crowded ones also reach the next-but-one on their own level).
+    const y = (i) => SRC_H / 2 + (offset > 0.5 ? (i % 2 ? offset : -offset) : 0);
+    let over = 0;
+    for (let i = 0; i < n; i++) {
+      if (!round[i]) continue;
+      for (let j = i + 1; j < n; j++) {
+        if (!round[j]) continue;
+        const dyy = y(j) - y(i);
+        const st = Math.max(designer.stretchAt(y(i)), designer.stretchAt(y(j)));
+        const cols = Math.min(j - i, n - (j - i)); // round the seam too
+        over = Math.max(over, radius[i] + radius[j] + PAD - Math.hypot((cols * gap) / st, dyy));
+      }
+    }
+    return { offset, over };
+  };
+  let { offset, over } = layout();
+  // Auto-arranging new cut-outs: once even the furthest stagger can't keep them apart, shrink the
+  // biggest round cut-outs to the largest common size that fits (no smaller than MIN_FIT).
+  if (shrink && over > 0.5) {
+    const MIN_FIT = SRC_H * 0.12;
+    let lo = MIN_FIT, hi = Math.max(...items.filter((_, i) => round[i]).map((it) => it.size));
+    if (layout(lo, true).over <= 0.5) {
+      for (let iter = 0; iter < 14; iter++) {
+        const mid = (lo + hi) / 2;
+        if (layout(mid, true).over > 0.5) hi = mid; else lo = mid;
+      }
+    }
+    const cap = Math.floor(lo);
+    // Keep the full stagger unless the shrunk cut-outs need less of it.
+    const fit = layout(cap);
+    offset = fit.over <= 0.5 ? fit.offset : layout(cap, true).offset;
+    items.forEach((it, i) => { if (round[i] && it.size > cap) { it.fitShrink = { from: it.size, to: cap }; it.size = cap; } });
   }
   const crowded = offset > 0.5;
   if (fresh) arrangedAt = new Map();
@@ -971,7 +1036,7 @@ $('btnArrange').addEventListener('click', () => {
     const isText = item.type === 'text';
     if (!item.links && !isText) item.links = Object.fromEntries(SETTINGS.map((s) => [s.key, true]));
     add(item);
-    if (autoArrange && !isText) arrangeLayers(designer.items.filter((x) => x.type !== 'text'));
+    if (autoArrange && !isText) arrangeLayers(designer.items.filter((x) => x.type !== 'text'), true, true);
   };
 }
 
