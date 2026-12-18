@@ -30,9 +30,24 @@ export function renderCut(img, crop, maxOut = MAX_OUT) {
   if (rect) ctx.rect(0, 0, W, H);
   else ctx.ellipse(W / 2, H / 2, W / 2, H / 2, 0, 0, Math.PI * 2);
   ctx.clip();
-  ctx.drawImage(img, 0, 0, iw, ih, W / 2 - crop.cx * k, H / 2 - crop.cy * k, iw * k, ih * k);
+  const ox = W / 2 - crop.cx * k, oy = H / 2 - crop.cy * k; // image's top-left in output px
+  const fading = crop.fade !== 'none' && crop.feather > 0;
+  if (fading) {
+    // With a fade, the part of the cut outside the picture counts as real pixels in the colour
+    // opposite the fade (black when fading to white, white when fading to black), so the shape
+    // stays whole and the fade runs along the cut's own edge. The hole is inset 1 px so the
+    // picture's anti-aliased edge lands on the fill rather than leaving a see-through seam.
+    // A hard edge (no fade) keeps the outside transparent.
+    ctx.fillStyle = crop.fade === 'white' ? '#000' : '#fff';
+    ctx.beginPath();
+    ctx.rect(0, 0, W, H);
+    const hw = iw * k - 2, hh = ih * k - 2;
+    if (hw > 0 && hh > 0) ctx.rect(ox + 1, oy + 1, hw, hh);
+    ctx.fill('evenodd');
+  }
+  ctx.drawImage(img, 0, 0, iw, ih, ox, oy, iw * k, ih * k);
   ctx.restore();
-  if (crop.fade !== 'none' && crop.feather > 0) {
+  if (fading) {
     // Blend each visible pixel toward the fade colour by its distance from the edge
     // (smooth ease-in-out ramp). Alpha is untouched, so transparency is kept.
     const fc = crop.fade === 'white' ? 255 : 0;
