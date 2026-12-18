@@ -38,7 +38,7 @@ function readParams() {
     p[k] = el.type === 'number' || el.type === 'range' || k === 'resolution' ? parseFloat(el.value) || 0 : el.value;
     if (el.classList.contains('slider-box')) p[k] = numValue(el, parseFloat(DEFAULTS[k])); // typed values stay in range
   }
-  p.lightOn = $('lightOn').checked;
+  p.lightOn = true; // the preview is always lit
   return p;
 }
 
@@ -133,7 +133,6 @@ for (const id of Object.values(paramIds)) {
   $(id).addEventListener('input', applyParams);
   $(id).addEventListener('change', applyParams);
 }
-$('lightOn').addEventListener('change', applyParams);
 // Each preset's default backlight colour, applied when the preset is picked.
 // Phones and tablets have no paste shortcut to speak of, so they get a button that reads the clipboard
 // (Clipboard API read(): Safari 13.1+, Chrome 76+, Firefox 127+; the browser asks for permission).
@@ -165,10 +164,6 @@ $('pModel').addEventListener('change', () => {
 });
 $('autoRotate').addEventListener('change', (e) => preview.setAutoRotate(e.target.checked));
 $('btnResetCamera').addEventListener('click', () => preview.resetCamera());
-function syncViewControls() {
-  $('lightingControls').style.visibility = $('lightOn').checked ? '' : 'hidden';
-}
-$('lightOn').addEventListener('change', syncViewControls);
 
 // Rebuild the real (draft-resolution) String Light model, for the cap in the backlit preview and the
 // Export dialog's cut-aways. The Tealight needs neither.
@@ -1214,6 +1209,7 @@ function confirmHiddenLayers(what) {
 }
 const exportDialog = $('exportDialog');
 $('btnExport').addEventListener('click', () => { showDialog(exportDialog); showCutaways(); });
+$('btnModelProps').addEventListener('click', () => { showDialog(exportDialog); showCutaways(); $('pDiameter').focus(); });
 // Live cut-aways of the String Light's ring capture and hook hinge (made the first time they show).
 let cutaways = null;
 function showCutaways() {
@@ -1225,7 +1221,7 @@ function showCutaways() {
 $('exportClose').addEventListener('click', () => exportDialog.close());
 exportDialog.addEventListener('click', (e) => { if (e.target === exportDialog) exportDialog.close(); });
 exportDialog.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); // keep app shortcuts out of it
-// Model parameters in the Export dialog (preset, sizes, thicknesses and gamma live above the preview and keep their values).
+// Model parameters reset by Reset model parameters (the preset, sizes, thicknesses and gamma keep their values).
 const EXPORT_PARAMS = ['tealightDiameter', 'tealightClearance', 'ringDepth', 'overhang', 'gap',
   'collar', 'reliefSide', 'resolution', 'testHole', 'topBright', 'bottomDark', 'autoContrast', 'contrastClip'];
 $('btnResetModel').addEventListener('click', () => {
@@ -1580,7 +1576,6 @@ function shuffleScenery() {
   }
   if (!restored) shuffleScenery();
   applyParams();
-  syncViewControls();
   preview.resetCamera();
   renderLibrary();
   designer.changed();

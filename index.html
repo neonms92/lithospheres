@@ -112,21 +112,13 @@
               <option value="stringlight" selected>String Light ornament</option>
             </select>
           </div>
-          <div class="row tight size-row">
-            <label class="inline" title="Outside diameter of the sphere">Sphere Ø <input autocomplete="off" type="number" id="pDiameter" value="80" min="30" max="400" step="1"> mm</label>
-            <label class="inline" id="openingLabel" title="Diameter of the hook ring's hole, where the two hinged hooks print flat (20 mm or more); a bigger opening makes bigger hooks">Opening Ø <input autocomplete="off" type="number" id="pOpening" value="20" min="8" max="60" step="0.5"> mm</label>
-            <label class="inline" id="topOpeningLabel" title="Hole in the top of the tealight sphere (0 for none)" hidden>Top opening Ø <input autocomplete="off" type="number" id="pTop" value="0" min="0" max="400" step="1"> mm</label>
+          <div class="row tight">
+            <button type="button" id="btnModelProps" class="small" title="Sphere size, openings, wall thickness, gamma and the rest of the model settings">Change sizes and model properties…</button>
           </div>
-          <div class="row tight size-row">
-            <span class="inline thickness" title="Wall thickness: min where the design is white (most light), max where it is black (least light)">Thickness <input autocomplete="off" type="number" id="pTMin" value="0.5" min="0.2" max="10" step="0.1" aria-label="Min thickness" title="Min thickness (white)"> – <input autocomplete="off" type="number" id="pTMax" value="4.0" min="0.4" max="20" step="0.1" aria-label="Max thickness" title="Max thickness (black)"> mm</span>
-            <label class="inline" title="Contrast curve: above 1 makes mid-tones thicker (darker), below 1 thinner (brighter)">Gamma <input autocomplete="off" type="number" id="pGamma" value="1.0" min="0.2" max="4" step="0.1"></label>
-          </div>
-          <p id="thicknessWarn" class="hint"></p>
           <div class="row tight">
             <span id="lightingControls" class="lighting-controls">
               <input autocomplete="off" type="color" id="pLightColor" value="#37aae1" title="Light color">
             </span>
-            <label class="check" id="lightOnLabel"><input autocomplete="off" type="checkbox" id="lightOn" checked> Light on</label>
             <label class="check"><input autocomplete="off" type="checkbox" id="autoRotate" checked> Spin</label>
             <button id="btnResetCamera" class="small" title="Put the camera back to the default view">Reset camera</button>
           </div>
@@ -138,7 +130,7 @@
     </section>
   </main>
 
-  <!-- Export: the model settings that aren't above the preview, and the STL download -->
+  <!-- Export: every model setting but the preset, and the STL download -->
   <dialog id="exportDialog" class="export-dialog">
     <h2>Export <button type="button" class="help-btn" data-help="help-model" data-help-title="Model" aria-label="Help: Model" title="Help">?</button></h2>
     <template id="help-model"><p id="modelDesc"></p></template>
@@ -148,6 +140,11 @@
     </div>
     <div class="params">
       <h3 id="modelHeading">Model</h3>
+      <div class="grid">
+        <label title="Outside diameter of the sphere">Sphere Ø (mm) <input autocomplete="off" type="number" id="pDiameter" value="80" min="30" max="400" step="1"></label>
+        <label id="openingLabel" title="Diameter of the hook ring's hole, where the two hinged hooks print flat (20 mm or more); a bigger opening makes bigger hooks">Opening Ø (mm) <input autocomplete="off" type="number" id="pOpening" value="20" min="8" max="60" step="0.5"></label>
+        <label id="topOpeningLabel" title="Hole in the top of the tealight sphere (0 for none)" hidden>Top opening Ø (mm) <input autocomplete="off" type="number" id="pTop" value="0" min="0" max="400" step="1"></label>
+      </div>
       <div class="grid" id="tealightFields">
         <label>Tealight Ø <input autocomplete="off" type="number" id="pTealightDia" value="38" min="10" max="120" step="0.5" title="Standard tealights are 38 mm; some LED ones are 39–40 mm"></label>
         <label>Clearance per side <input autocomplete="off" type="number" id="pTealightClear" value="1.0" min="0" max="5" step="0.1"></label>
@@ -159,6 +156,12 @@
       </div>
       <p id="modelInfo" class="hint"></p>
       <h3>Print parameters</h3>
+      <div class="grid">
+        <label title="Wall thickness where the design is white (most light)">Min thickness (mm) <input autocomplete="off" type="number" id="pTMin" value="0.5" min="0.2" max="10" step="0.1"></label>
+        <label title="Wall thickness where the design is black (least light)">Max thickness (mm) <input autocomplete="off" type="number" id="pTMax" value="4.0" min="0.4" max="20" step="0.1"></label>
+        <label title="Contrast curve: above 1 makes mid-tones thicker (darker), below 1 thinner (brighter)">Gamma <input autocomplete="off" type="number" id="pGamma" value="1.0" min="0.2" max="4" step="0.1"></label>
+      </div>
+      <p id="thicknessWarn" class="hint"></p>
       <div class="grid">
         <label id="collarLabel" title="Full-thickness band next to openings, for strength">Solid collar width (mm) <input autocomplete="off" type="number" id="pCollar" value="3" min="0" max="50" step="0.5"></label>
         <label class="wide">Relief side
