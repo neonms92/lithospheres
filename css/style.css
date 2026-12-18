@@ -363,3 +363,13 @@ legend { color: var(--muted); font-size: 12px; }
   #fontList { height: 34dvh; }
 }
 #fdStatus:empty, #fontStatus:empty { display: none; }
+
+/* Levels panel in the image dialog: while it's open, the rest of the side panel (and footer) hides. */
+.levels-btn { align-self: flex-start; margin-top: 6px; }
+.levels-panel { display: flex; flex-direction: column; gap: 6px; }
+.levels-panel h3 { margin: 0; }
+.levels-panel canvas { width: 280px; max-width: 100%; height: 168px; touch-action: none; border-radius: 6px; cursor: ew-resize; }
+.levels-readout { margin: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.levels-panel .hint { margin: 0; }
+#cutter.levels-mode .cut-side > :not(#levelsPanel) { display: none !important; }
+#cutter.levels-mode .cut-stage canvas { cursor: default; }

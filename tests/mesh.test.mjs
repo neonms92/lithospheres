@@ -151,3 +151,28 @@ if (!results.every(Boolean)) process.exit(1);
   console.log(`${ok5 ? 'PASS' : 'FAIL'} auto contrast maps lo/hi to max/min thickness, off is unchanged`);
   if (!(ok1 && ok2 && ok3 && ok4 && ok5)) process.exitCode = 1;
 }
+
+// ---- per-layer levels
+{
+  const { autoLevels, levelValue, levelsFor, setAutoLevels, applyLevels, NO_LEVELS } = await import('../js/levels.js');
+  const hist = new Uint32Array(256);
+  for (let v = 40; v <= 200; v++) hist[v] = 100;
+  hist[0] = 10; // specks under the 0.5% clip
+  const a = autoLevels(hist, 0.005);
+  const ok1 = a.lo === 40 / 255 && a.hi === 200 / 255 && a.mid === 0.5;
+  console.log(`${ok1 ? 'PASS' : 'FAIL'} auto levels of a 40..200 histogram: ${Math.round(a.lo * 255)}..${Math.round(a.hi * 255)}`);
+  const l = { lo: 0.2, hi: 0.8, mid: 0.75 };
+  const ok2 = levelValue(0.2, l) === 0 && levelValue(0.8, l) === 1 && Math.abs(levelValue(0.2 + 0.75 * 0.6, l) - 0.5) < 1e-9 && levelValue(0.5, l) < 0.5;
+  console.log(`${ok2 ? 'PASS' : 'FAIL'} levels map black/white points to 0/1 and the midtone marker to 0.5`);
+  setAutoLevels(false, 0.005);
+  const off = levelsFor(undefined, () => hist);
+  setAutoLevels(true, 0.005);
+  const on = levelsFor(undefined, () => hist), own = levelsFor({ lo: 0.1, hi: 0.9 }, () => hist);
+  const ok3 = off === NO_LEVELS && on.lo === a.lo && own.lo === 0.1 && own.mid === 0.5;
+  console.log(`${ok3 ? 'PASS' : 'FAIL'} layers follow Auto contrast unless they have their own levels`);
+  const px = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255, 51, 102, 204, 255]);
+  applyLevels(px, { lo: 0.2, hi: 0.8, mid: 0.5 });
+  const ok4 = px[0] === 0 && px[4] === 255 && px[8] === 0 && px[9] === 85 && px[10] === 255;
+  console.log(`${ok4 ? 'PASS' : 'FAIL'} applyLevels stretches each channel alike`);
+  if (!(ok1 && ok2 && ok3 && ok4)) process.exitCode = 1;
+}

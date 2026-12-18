@@ -1,5 +1,6 @@
 // The 2D design ("lithophane source") editor.
 import { drawScenery, defaultLayers } from './scenery.js';
+import { levelledBackground } from './levels.js';
 import { frameAt, planeToCanvas, canvasToPlane, warpRaster } from './spherewarp.js';
 // The source is an equirectangular image (2:1) that wraps once around the sphere.
 
@@ -261,7 +262,7 @@ export class Designer extends EventTarget {
       for (let k = -reps; k <= reps; k++) {
         const dx = x + k * w;
         if (dx + w < 0 || dx > SRC_W) continue;
-        lctx.drawImage(this.bg.image, dx, y, w, h);
+        lctx.drawImage(levelledBackground(this.bg.image, this.bg.levels), dx, y, w, h);
       }
       // Fade the image into the background colour at the top and bottom borders.
       const b = this.bands;

@@ -1,5 +1,6 @@
 import { Designer, SRC_W, SRC_H, newId, bumpId, DEFAULT_BANDS, BAND_KEYS } from './editor.js';
 import { ImageDialog, renderCut } from './cutter.js';
+import { setAutoLevels, ownLevels } from './levels.js';
 import { numField, sliderBox, numValue, ICONS } from './numfield.js';
 import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { LAYER_DEFS, LAYER_ORDER, LAYER_CONTROLS, defaultLayers } from './scenery.js';
@@ -91,7 +92,27 @@ function designParams() {
   return { ...p, levels: p.autoContrast === 'on' ? levels : null };
 }
 
+/**
+ * Layers without their own levels follow Auto contrast (see levels.js): when it or its clip changes,
+ * re-render those cut-outs (the background image re-levels itself when drawn) and the design.
+ */
+function syncAutoLevels() {
+  const p = readParams();
+  if (!setAutoLevels(p.autoContrast === 'on', p.contrastClip / 100)) return;
+  for (const it of designer.items) {
+    if (it.type !== 'circle' || !it.crop || ownLevels(it.crop.levels)) continue;
+    const entry = library.find((l) => l.id === it.libId);
+    if (entry) it.canvas = renderCut(entry.img, it.crop);
+  }
+  designer.renderSource();
+  designer.redrawDisplay();
+  preview.updateTexture();
+  scheduleLevels();
+  imageDialog?.redraw();
+}
+
 function applyParams() {
+  syncAutoLevels();
   const p = designParams();
   const g = deriveGeometry(p);
   designer.guides = g;
@@ -365,6 +386,7 @@ function setBackgroundImage(entry, on) {
     for (const it of designer.items.filter((x) => x.libId === entry.id && x.autoCut)) designer.removeItem(it.id);
     designer.bg.image = entry.img;
     designer.bg.libId = entry.id;
+    delete designer.bg.levels; // a new background image starts on auto levels
     // A photo background starts with the sample scenery off (it can be turned back on over it).
     for (const k of LAYER_ORDER) designer.layers[k].on = false;
     renderSceneryControls();
@@ -398,6 +420,8 @@ const imageDialog = new ImageDialog($('cutter'), {
   setBackground: setBackgroundImage,
   bgPanel: (entry) => { $('imgDelete').hidden = !entry; $('bgImageControls').hidden = !entry; $('bgFitLabel').hidden = !entry; $('bgUploadBtn').hidden = !!entry; },
   backgroundCanvas: () => designer.bgCanvas,
+  bgLevels: () => designer.bg.levels,
+  setBgLevels: (l) => { if (l) designer.bg.levels = l; else delete designer.bg.levels; designer.changed(); },
   close: (active) => {
     imageDialogClosed?.();
     imageDialogClosed = null;
@@ -1299,6 +1323,7 @@ function serialise() {
     bg: {
       color: designer.bg.color, fit: designer.bg.fit, libId: designer.bg.libId,
       offsetX: designer.bg.offsetX, offsetY: designer.bg.offsetY, zoom: designer.bg.zoom, wrap: designer.bg.wrap,
+      ...(ownLevels(designer.bg.levels) ? { levels: designer.bg.levels } : {}),
       bands: { ...designer.bands },
       layers: JSON.parse(JSON.stringify(designer.layers)),
     },
@@ -1323,6 +1348,7 @@ async function deserialise(data) {
   $('projectName').value = typeof data.name === 'string' ? data.name : '';
   syncTitle();
   writeParams({ autoContrast: 'off', ...(data.params || {}) }); // projects from before auto contrast keep their look
+  syncAutoLevels(); // before the cut-outs below are rendered
   designer.bg.color = data.bg?.color || '#ffffff';
   designer.bg.fit = data.bg?.fit || 'cover';
   designer.bg.libId = data.bg?.libId ?? null;
@@ -1330,6 +1356,7 @@ async function deserialise(data) {
   designer.bg.offsetY = data.bg?.offsetY || 0;
   designer.bg.zoom = data.bg?.zoom || 1;
   designer.bg.wrap = data.bg?.wrap !== false;
+  if (ownLevels(data.bg?.levels)) designer.bg.levels = { mid: 0.5, ...data.bg.levels }; else delete designer.bg.levels;
   designer.bands = { ...DEFAULT_BANDS };
   designer.layers = defaultLayers();
   // Projects saved before scenery layers existed keep them off.

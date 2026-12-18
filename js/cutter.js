@@ -1,4 +1,6 @@
 import { numValue } from './numfield.js';
+import { histogram, levelsFor, applyLevels, ownLevels, NO_LEVELS, midGamma, backgroundHistogram } from './levels.js';
+import { dialogOpened } from './dialogs.js';
 // Cutter: pick a circular or rectangular region of an uploaded image and give it a faded border.
 
 const MAX_OUT = 1024;
@@ -10,8 +12,56 @@ const OLD_LAST_KEY = 'lithospheres.lastCut.v1';
 /**
  * Render a cut-out (circle or rectangle) with a fade-to-black / fade-to-white / no-fade border.
  * Transparent pixels in the source image stay transparent; the fade only tints visible pixels.
+ * The cut's levels (crop.levels, else auto levels; see levels.js) apply to the picture first.
  */
 export function renderCut(img, crop, maxOut = MAX_OUT) {
+  const { c, ctx, data, W, H, rect, fading, use } = cutBase(img, crop, maxOut);
+  const d = data.data;
+  applyLevels(d, levelsFor(crop.levels, () => histogram(d, use)));
+  if (fading) {
+    // Blend each visible pixel toward the fade colour by its distance from the edge
+    // (smooth ease-in-out ramp). Alpha is untouched, so transparency is kept.
+    const fc = crop.fade === 'white' ? 255 : 0;
+    const half = Math.min(W, H) / 2;
+    const band = Math.max(half * (crop.feather / 100), 0.5);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        if (d[i + 3] === 0) continue;
+        const px = x + 0.5, py = y + 0.5;
+        const edge = rect
+          ? Math.min(px, W - px, py, H - py)
+          : half - Math.hypot(px - W / 2, py - H / 2);
+        let t = edge / band;
+        if (t >= 1) continue;
+        t = Math.max(t, 0);
+        const a = 1 - t * t * (3 - 2 * t);
+        d[i] += (fc - d[i]) * a;
+        d[i + 1] += (fc - d[i + 1]) * a;
+        d[i + 2] += (fc - d[i + 2]) * a;
+      }
+    }
+  }
+  ctx.putImageData(data, 0, 0);
+  return c;
+}
+
+/** Luma histogram of a cut's picture (inside the shape and the image, before levels and fade). */
+export function cutHistogram(img, crop) {
+  const { data, use } = cutBase(img, crop, 512);
+  return histogram(data.data, use);
+}
+
+/** The levels a cut is drawn with: its own, else auto (while Auto contrast is on), else none. */
+export function cutLevels(img, crop) {
+  return levelsFor(crop.levels, () => cutHistogram(img, crop));
+}
+
+/**
+ * The cut drawn without levels or fade: its canvas and pixels, and `use(i)`, which picks the pixels
+ * that are picture (inside the shape and the image).
+ */
+function cutBase(img, crop, maxOut) {
   const iw = img.naturalWidth || img.width;
   const ih = img.naturalHeight || img.height;
   const rect = crop.shape === 'rect';
@@ -47,34 +97,16 @@ export function renderCut(img, crop, maxOut = MAX_OUT) {
   }
   ctx.drawImage(img, 0, 0, iw, ih, ox, oy, iw * k, ih * k);
   ctx.restore();
-  if (fading) {
-    // Blend each visible pixel toward the fade colour by its distance from the edge
-    // (smooth ease-in-out ramp). Alpha is untouched, so transparency is kept.
-    const fc = crop.fade === 'white' ? 255 : 0;
-    const half = Math.min(W, H) / 2;
-    const band = Math.max(half * (crop.feather / 100), 0.5);
-    const data = ctx.getImageData(0, 0, W, H);
-    const d = data.data;
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const i = (y * W + x) * 4;
-        if (d[i + 3] === 0) continue;
-        const px = x + 0.5, py = y + 0.5;
-        const edge = rect
-          ? Math.min(px, W - px, py, H - py)
-          : half - Math.hypot(px - W / 2, py - H / 2);
-        let t = edge / band;
-        if (t >= 1) continue;
-        t = Math.max(t, 0);
-        const a = 1 - t * t * (3 - 2 * t);
-        d[i] += (fc - d[i]) * a;
-        d[i + 1] += (fc - d[i + 1]) * a;
-        d[i + 2] += (fc - d[i + 2]) * a;
-      }
-    }
-    ctx.putImageData(data, 0, 0);
-  }
-  return c;
+  const data = ctx.getImageData(0, 0, W, H);
+  const d = data.data;
+  // Picture pixels: opaque, and inside the image (not the fill around it), 1 px in from its edge.
+  const x0 = ox + 1, x1 = ox + iw * k - 1, y0 = oy + 1, y1 = oy + ih * k - 1;
+  const use = (i) => {
+    if (d[i + 3] !== 255) return false;
+    const p = i >> 2, x = p % W, y = (p - x) / W;
+    return x >= x0 && x < x1 && y >= y0 && y < y1;
+  };
+  return { c, ctx, data, W, H, rect, fading, use };
 }
 /** Older name, kept for saved projects and callers. */
 export const renderCircle = renderCut;
@@ -90,6 +122,7 @@ export const renderCircle = renderCut;
  *   removeCut(item)        changed(item)  (crop edited: re-render the item's canvas)
  *   isBackground(entry)    setBackground(entry, on)       bgPanel(entry)  (show/hide image-only controls)
  *   backgroundCanvas()     close(activeItem)
+ *   bgLevels() / setBgLevels(levels or null)  (the background image's own levels)
  */
 export class ImageDialog {
   constructor(root, hooks) {
@@ -111,6 +144,10 @@ export class ImageDialog {
     this.bgPanel = q('#bgPanel');
     this.listEl = q('#cutList');
     this.addBtn = q('#cutAdd');
+    this.levelsPanel = q('#levelsPanel');
+    this.levelsCanvas = q('#levelsHist');
+    this.levelsReadout = q('#levelsReadout');
+    this.levelsOn = false;
     this.entry = null;
     this.img = null;
     this.active = null;
@@ -160,6 +197,7 @@ export class ImageDialog {
    * of its cut-outs active.
    */
   open(entry, active = null) {
+    if (this.levelsOn) this._hideLevels();
     this.entry = entry;
     this.img = entry?.img || null;
     this.mode = !entry || this.hooks.isBackground(entry) ? 'bg' : 'cut';
@@ -176,6 +214,7 @@ export class ImageDialog {
   close() { if (this.isOpen) this._close(); }
 
   _close() {
+    if (this.levelsOn) this._hideLevels();
     this._flushCommit();
     this._remember(this.crop);
     this.root.hidden = true;
@@ -342,6 +381,20 @@ export class ImageDialog {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#1b1d24';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    if (this.levelsOn) {
+      // Levels: the layer as it lands on the design (levels and fade applied), in grayscale.
+      ctx.filter = 'grayscale(1)';
+      if (this.mode === 'bg') {
+        const src = this.hooks.backgroundCanvas();
+        if (src) ctx.drawImage(src, 0, 0, this.canvas.width, this.canvas.height);
+      } else if (this.crop) {
+        const out = renderCut(this.img, this.crop, Math.min(MAX_OUT, Math.max(this.canvas.width, this.canvas.height)));
+        const f = 0.95 * Math.min(this.canvas.width / out.width, this.canvas.height / out.height);
+        ctx.drawImage(out, (this.canvas.width - out.width * f) / 2, (this.canvas.height - out.height * f) / 2, out.width * f, out.height * f);
+      }
+      ctx.filter = 'none';
+      return;
+    }
     if (this.mode === 'bg' || !this.img) {
       // The background as it lands on the design: colour, image and scenery.
       const src = this.hooks.backgroundCanvas();
@@ -482,7 +535,149 @@ export class ImageDialog {
     this._commit();
   }
 
+  // ---------- levels ----------
+
+  /** Show the Levels panel (histogram and markers) for the active cut or the background image. */
+  _showLevels() {
+    const bg = this.mode === 'bg';
+    if (bg ? !this.img : !this.crop) return;
+    this._flushCommit();
+    this._hist = bg ? backgroundHistogram(this.img) : cutHistogram(this.img, this.crop);
+    this.levelsOn = true;
+    this.root.classList.add('levels-mode');
+    this.levelsPanel.hidden = false;
+    this._levelsDone = dialogOpened(() => this._hideLevels());
+    this._drawLevels();
+    this._draw();
+    this.root.focus({ preventScroll: true }); // the Levels button just hid: keep Escape in the dialog
+  }
+
+  /** Back to the rest of the dialog. */
+  _hideLevels() {
+    if (!this.levelsOn) return;
+    this.levelsOn = false;
+    this.root.classList.remove('levels-mode');
+    this.levelsPanel.hidden = true;
+    this._levelsDone?.();
+    this._levelsDone = null;
+    this._flushCommit();
+    this._renderList();
+    this._draw();
+    this.root.focus({ preventScroll: true });
+  }
+
+  _ownLevels() { return this.mode === 'bg' ? this.hooks.bgLevels() : this.crop?.levels; }
+
+  /** The levels the layer is drawn with now (its own, else auto, else none). */
+  _levels() { return levelsFor(this._ownLevels(), () => this._hist); }
+
+  /** Set the layer's own levels (null: back to auto) and show the change. */
+  _setLevels(l) {
+    if (this.mode === 'bg') this.hooks.setBgLevels(l);
+    else {
+      if (l) this.crop.levels = l; else delete this.crop.levels;
+      this._commit();
+    }
+    this._drawLevels();
+    this._draw();
+  }
+
+  /** Histogram area and marker strip, in canvas px. */
+  _levelsGeom() {
+    const c = this.levelsCanvas, dpr = window.devicePixelRatio || 1;
+    const cw = Math.round((c.clientWidth || 280) * dpr), ch = Math.round((c.clientHeight || 168) * dpr);
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+    const pad = 8 * dpr, strip = 24 * dpr;
+    return { dpr, pad, x0: pad, w: cw - 2 * pad, histH: ch - strip - 4 * dpr, strip, ch };
+  }
+
+  _drawLevels() {
+    const c = this.levelsCanvas, ctx = c.getContext('2d');
+    const { dpr, x0, w, histH, ch } = this._levelsGeom();
+    const l = this._levels();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#14161c';
+    ctx.fillRect(0, 0, c.width, c.height);
+    // Histogram, scaled to its 99th-percentile bin so one spike doesn't flatten the rest.
+    const h = this._hist;
+    const sorted = [...h].sort((a, b) => a - b);
+    const top = Math.max(sorted[Math.floor(0.99 * 255)], 1);
+    const xOf = (v) => x0 + v * w;
+    for (let b = 0; b < 256; b++) {
+      const v = b / 255;
+      const bh = Math.min(1, h[b] / top) * (histH - 4 * dpr);
+      ctx.fillStyle = v < l.lo || v > l.hi ? '#5a5f6b' : '#d8dbe2'; // clipped tones dimmed
+      const bx = Math.floor(xOf(b / 256));
+      ctx.fillRect(bx, histH - bh, Math.max(Math.floor(xOf((b + 1) / 256)) - bx, 1), bh);
+    }
+    // Gray ramp under the histogram.
+    const g = ctx.createLinearGradient(x0, 0, x0 + w, 0);
+    g.addColorStop(0, '#000'); g.addColorStop(1, '#fff');
+    ctx.fillStyle = g;
+    ctx.fillRect(x0, histH, w, 4 * dpr);
+    // Markers: black point, midtones, white point.
+    const marks = [[l.lo, '#000'], [l.lo + l.mid * (l.hi - l.lo), '#808080'], [l.hi, '#fff']];
+    for (const [v, fill] of marks) {
+      const x = xOf(v), y = histH + 6 * dpr, s = 9 * dpr;
+      ctx.beginPath();
+      ctx.moveTo(x, y); ctx.lineTo(x - s, ch - 3 * dpr); ctx.lineTo(x + s, ch - 3 * dpr); ctx.closePath();
+      ctx.fillStyle = fill; ctx.fill();
+      ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = '#00aaff'; ctx.stroke();
+      ctx.fillStyle = 'rgba(0,170,255,0.35)';
+      ctx.fillRect(x - 0.5 * dpr, 0, 1 * dpr, histH);
+    }
+    const own = ownLevels(this._ownLevels());
+    this.levelsReadout.textContent = `Black ${Math.round(l.lo * 255)} · Midtones ${midGamma(l.mid).toFixed(2)} · White ${Math.round(l.hi * 255)}`
+      + (own ? '' : l === NO_LEVELS || (l.lo === 0 && l.hi === 1) ? ' (none: Auto contrast is off or the image is flat)' : ' (auto)');
+  }
+
+  _bindLevels() {
+    const c = this.levelsCanvas;
+    let drag = null;
+    const valueAt = (e) => {
+      const { dpr, x0, w } = this._levelsGeom();
+      const r = c.getBoundingClientRect();
+      return Math.min(Math.max(((e.clientX - r.left) * dpr - x0) / w, 0), 1);
+    };
+    c.addEventListener('pointerdown', (e) => {
+      const v = valueAt(e), l = this._levels();
+      const midV = l.lo + l.mid * (l.hi - l.lo);
+      const d = [['lo', Math.abs(v - l.lo)], ['mid', Math.abs(v - midV)], ['hi', Math.abs(v - l.hi)]];
+      // Nearest marker; on a tie (markers stacked) pick by which side of it the pointer is.
+      d.sort((a, b) => a[1] - b[1]);
+      let which = d[0][0];
+      if (Math.abs(d[0][1] - d[1][1]) < 1e-3 && which !== 'mid') which = v < l.lo ? 'lo' : v > l.hi ? 'hi' : which;
+      drag = { which };
+      c.setPointerCapture(e.pointerId);
+      move(e);
+    });
+    const move = (e) => {
+      if (!drag) return;
+      const v = valueAt(e), l = { ...this._levels() }, gap = 0.04;
+      if (drag.which === 'lo') l.lo = Math.min(v, l.hi - gap);
+      else if (drag.which === 'hi') l.hi = Math.max(v, l.lo + gap);
+      else l.mid = Math.min(Math.max((v - l.lo) / (l.hi - l.lo), 0.05), 0.95);
+      this._setLevels({ lo: +l.lo.toFixed(4), hi: +l.hi.toFixed(4), mid: +l.mid.toFixed(4) });
+    };
+    c.addEventListener('pointermove', move);
+    const end = () => { drag = null; };
+    c.addEventListener('pointerup', end);
+    c.addEventListener('pointercancel', end);
+    this.root.querySelector('#levelsAuto').addEventListener('click', () => this._setLevels(null));
+    this.root.querySelector('#cutLevelsBtn').addEventListener('click', () => this._showLevels());
+    this.root.querySelector('#bgLevelsBtn').addEventListener('click', () => this._showLevels());
+    // A click anywhere outside the panel (the image, the backdrop) returns to the dialog, and does nothing else.
+    this.root.addEventListener('pointerdown', (e) => {
+      if (!this.levelsOn || this.levelsPanel.contains(e.target)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      this._hideLevels();
+    }, true);
+    window.addEventListener('resize', () => { if (this.levelsOn) this._drawLevels(); });
+  }
+
   _bind() {
+    this._bindLevels();
     let drag = null;
     const pts = new Map(); // active pointers, for two-finger pinch
     const pinchState = () => {
@@ -610,7 +805,8 @@ export class ImageDialog {
     this.root.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation(); // the app's own Escape would clear the selection
-      this._close();
+      if (this.levelsOn) this._hideLevels(); // Escape leaves Levels first
+      else this._close();
     });
     window.addEventListener('resize', () => { if (this.isOpen) { this._layout(); this._fitZoom(); this._constrain(); this._draw(); } });
   }
