@@ -1,11 +1,12 @@
 import { Designer, SRC_W, SRC_H, newId, bumpId, DEFAULT_BANDS, BAND_KEYS } from './editor.js';
 import { ImageDialog, renderCut } from './cutter.js';
+import { setAutoLevels, ownLevels } from './levels.js';
 import { numField, sliderBox, numValue, ICONS } from './numfield.js';
 import { FONT_LIST, loadGoogleFont } from './fonts.js';
 import { LAYER_DEFS, LAYER_ORDER, LAYER_CONTROLS, defaultLayers } from './scenery.js';
 import { SpherePreview } from './preview.js';
 import { CutawayView } from './cutaway.js';
-import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, rangeAt, MODELS } from './mesh.js';
+import { buildModelMesh, makeBrightnessSampler, meshToBinarySTL, deriveGeometry, rangeAt, contrastLevels, MODELS } from './mesh.js';
 import { dialogOpened, showDialog } from './dialogs.js';
 import { buildThicknessTest, buildGammaTest, testProblem } from './testmodels.js';
 
@@ -27,7 +28,8 @@ const paramIds = {
   diameter: 'pDiameter', tMin: 'pTMin', tMax: 'pTMax', topOpening: 'pTop',
   collar: 'pCollar', reliefSide: 'pRelief', gamma: 'pGamma', resolution: 'pResolution', testHole: 'pTestHole',
   topBright: 'pTopBright', bottomDark: 'pBottomDark',
-  lightColor: 'pLightColor', exposure: 'pExposure', attenuation: 'pAttenuation',
+  autoContrast: 'pAutoContrast', contrastClip: 'pContrastClip',
+  lightColor: 'pLightColor',
 };
 
 function readParams() {
@@ -37,7 +39,7 @@ function readParams() {
     p[k] = el.type === 'number' || el.type === 'range' || k === 'resolution' ? parseFloat(el.value) || 0 : el.value;
     if (el.classList.contains('slider-box')) p[k] = numValue(el, parseFloat(DEFAULTS[k])); // typed values stay in range
   }
-  p.lightOn = $('lightOn').checked;
+  p.lightOn = true; // the preview is always lit
   return p;
 }
 
@@ -63,8 +65,55 @@ function writeParams(p) {
   }
 }
 
-function applyParams() {
+// Auto contrast levels of the current design (recomputed when the design or the model changes).
+let levels = null, levelsKey = '';
+function updateLevels() {
   const p = readParams();
+  if (p.autoContrast !== 'on') { levels = null; return; }
+  const g = deriveGeometry(p);
+  levels = contrastLevels(designer.sctx.getImageData(0, 0, SRC_W, SRC_H).data, SRC_W, SRC_H, g, p.contrastClip / 100);
+  levelsKey = JSON.stringify([p.autoContrast, p.contrastClip, g.theta0, g.theta1, g.collarTop, g.collarBottom]);
+}
+// Re-measure after edits settle (reading the whole design back is too slow for every drag frame).
+let levelsTimer = null;
+function scheduleLevels() {
+  clearTimeout(levelsTimer);
+  levelsTimer = setTimeout(() => {
+    const before = levels && levels.lo + ',' + levels.hi;
+    updateLevels();
+    if ((levels && levels.lo + ',' + levels.hi) !== before) { applyParams(); scheduleModelRefresh(); }
+  }, 120);
+}
+/** Parameters plus the design's auto contrast levels: what the preview and the STL are built from. */
+function designParams() {
+  const p = readParams();
+  const g = deriveGeometry(p);
+  if (p.autoContrast === 'on' && JSON.stringify([p.autoContrast, p.contrastClip, g.theta0, g.theta1, g.collarTop, g.collarBottom]) !== levelsKey) updateLevels();
+  return { ...p, levels: p.autoContrast === 'on' ? levels : null };
+}
+
+/**
+ * Layers without their own levels follow Auto contrast (see levels.js): when it or its clip changes,
+ * re-render those cut-outs (the background image re-levels itself when drawn) and the design.
+ */
+function syncAutoLevels() {
+  const p = readParams();
+  if (!setAutoLevels(p.autoContrast === 'on', p.contrastClip / 100)) return;
+  for (const it of designer.items) {
+    if (it.type !== 'circle' || !it.crop || ownLevels(it.crop.levels)) continue;
+    const entry = library.find((l) => l.id === it.libId);
+    if (entry) it.canvas = renderCut(entry.img, it.crop);
+  }
+  designer.renderSource();
+  designer.redrawDisplay();
+  preview.updateTexture();
+  scheduleLevels();
+  imageDialog?.redraw();
+}
+
+function applyParams() {
+  syncAutoLevels();
+  const p = designParams();
   const g = deriveGeometry(p);
   designer.guides = g;
   designer.redrawDisplay();
@@ -105,7 +154,6 @@ for (const id of Object.values(paramIds)) {
   $(id).addEventListener('input', applyParams);
   $(id).addEventListener('change', applyParams);
 }
-$('lightOn').addEventListener('change', applyParams);
 // Each preset's default backlight colour, applied when the preset is picked.
 // Phones and tablets have no paste shortcut to speak of, so they get a button that reads the clipboard
 // (Clipboard API read(): Safari 13.1+, Chrome 76+, Firefox 127+; the browser asks for permission).
@@ -137,10 +185,6 @@ $('pModel').addEventListener('change', () => {
 });
 $('autoRotate').addEventListener('change', (e) => preview.setAutoRotate(e.target.checked));
 $('btnResetCamera').addEventListener('click', () => preview.resetCamera());
-function syncViewControls() {
-  $('lightingControls').style.visibility = $('lightOn').checked ? '' : 'hidden';
-}
-$('lightOn').addEventListener('change', syncViewControls);
 
 // Rebuild the real (draft-resolution) String Light model, for the cap in the backlit preview and the
 // Export dialog's cut-aways. The Tealight needs neither.
@@ -150,7 +194,7 @@ function scheduleModelRefresh(delay = 250) {
   modelTimer = setTimeout(refreshModel, delay);
 }
 function refreshModel() {
-  const p = readParams();
+  const p = designParams();
   if (p.model !== 'stringlight') return;
   const data = designer.sctx.getImageData(0, 0, SRC_W, SRC_H).data;
   const sample = makeBrightnessSampler(data, SRC_W, SRC_H);
@@ -162,6 +206,7 @@ function refreshModel() {
 // ---------------------------------------------------------------- design change → preview
 designer.addEventListener('change', () => {
   preview.updateTexture();
+  scheduleLevels();
   renderLayers();
   markDirty();
 });
@@ -341,6 +386,7 @@ function setBackgroundImage(entry, on) {
     for (const it of designer.items.filter((x) => x.libId === entry.id && x.autoCut)) designer.removeItem(it.id);
     designer.bg.image = entry.img;
     designer.bg.libId = entry.id;
+    delete designer.bg.levels; // a new background image starts on auto levels
     // A photo background starts with the sample scenery off (it can be turned back on over it).
     for (const k of LAYER_ORDER) designer.layers[k].on = false;
     renderSceneryControls();
@@ -374,6 +420,8 @@ const imageDialog = new ImageDialog($('cutter'), {
   setBackground: setBackgroundImage,
   bgPanel: (entry) => { $('imgDelete').hidden = !entry; $('bgImageControls').hidden = !entry; $('bgFitLabel').hidden = !entry; $('bgUploadBtn').hidden = !!entry; },
   backgroundCanvas: () => designer.bgCanvas,
+  bgLevels: () => designer.bg.levels,
+  setBgLevels: (l) => { if (l) designer.bg.levels = l; else delete designer.bg.levels; designer.changed(); },
   close: (active) => {
     imageDialogClosed?.();
     imageDialogClosed = null;
@@ -1185,6 +1233,7 @@ function confirmHiddenLayers(what) {
 }
 const exportDialog = $('exportDialog');
 $('btnExport').addEventListener('click', () => { showDialog(exportDialog); showCutaways(); });
+$('btnModelProps').addEventListener('click', () => { showDialog(exportDialog); showCutaways(); $('pDiameter').focus(); });
 // Live cut-aways of the String Light's ring capture and hook hinge (made the first time they show).
 let cutaways = null;
 function showCutaways() {
@@ -1196,9 +1245,10 @@ function showCutaways() {
 $('exportClose').addEventListener('click', () => exportDialog.close());
 exportDialog.addEventListener('click', (e) => { if (e.target === exportDialog) exportDialog.close(); });
 exportDialog.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); // keep app shortcuts out of it
-// Model parameters in the Export dialog (preset, sizes, thicknesses and gamma live above the preview and keep their values).
-const EXPORT_PARAMS = ['tealightDiameter', 'tealightClearance', 'ringDepth', 'overhang', 'gap',
-  'collar', 'reliefSide', 'resolution', 'testHole', 'topBright', 'bottomDark'];
+// Everything in the Export dialog, which Reset model parameters puts back to its default (the preset stays).
+const EXPORT_PARAMS = ['diameter', 'opening', 'topOpening', 'tMin', 'tMax', 'gamma',
+  'tealightDiameter', 'tealightClearance', 'ringDepth', 'overhang', 'gap',
+  'collar', 'reliefSide', 'resolution', 'testHole', 'topBright', 'bottomDark', 'autoContrast', 'contrastClip'];
 $('btnResetModel').addEventListener('click', () => {
   const p = readParams();
   for (const k of EXPORT_PARAMS) p[k] = DEFAULTS[k];
@@ -1215,10 +1265,11 @@ $('btnExportStl').addEventListener('click', async () => {
   await nextFrame();
   try {
     designer.renderSource();
+    updateLevels();
     const data = designer.sctx.getImageData(0, 0, SRC_W, SRC_H).data;
     const sample = makeBrightnessSampler(data, SRC_W, SRC_H);
     const t0 = performance.now();
-    const mesh = buildModelMesh(p, sample, { forPrint: true });
+    const mesh = buildModelMesh(designParams(), sample, { forPrint: true });
     busy(`Writing STL (${mesh.triangleCount.toLocaleString()} triangles)…`);
     await nextFrame();
     const stl = meshToBinarySTL(mesh);
@@ -1272,6 +1323,7 @@ function serialise() {
     bg: {
       color: designer.bg.color, fit: designer.bg.fit, libId: designer.bg.libId,
       offsetX: designer.bg.offsetX, offsetY: designer.bg.offsetY, zoom: designer.bg.zoom, wrap: designer.bg.wrap,
+      ...(ownLevels(designer.bg.levels) ? { levels: designer.bg.levels } : {}),
       bands: { ...designer.bands },
       layers: JSON.parse(JSON.stringify(designer.layers)),
     },
@@ -1295,7 +1347,8 @@ async function deserialise(data) {
   }
   $('projectName').value = typeof data.name === 'string' ? data.name : '';
   syncTitle();
-  writeParams(data.params || {});
+  writeParams({ autoContrast: 'off', ...(data.params || {}) }); // projects from before auto contrast keep their look
+  syncAutoLevels(); // before the cut-outs below are rendered
   designer.bg.color = data.bg?.color || '#ffffff';
   designer.bg.fit = data.bg?.fit || 'cover';
   designer.bg.libId = data.bg?.libId ?? null;
@@ -1303,6 +1356,7 @@ async function deserialise(data) {
   designer.bg.offsetY = data.bg?.offsetY || 0;
   designer.bg.zoom = data.bg?.zoom || 1;
   designer.bg.wrap = data.bg?.wrap !== false;
+  if (ownLevels(data.bg?.levels)) designer.bg.levels = { mid: 0.5, ...data.bg.levels }; else delete designer.bg.levels;
   designer.bands = { ...DEFAULT_BANDS };
   designer.layers = defaultLayers();
   // Projects saved before scenery layers existed keep them off.
@@ -1550,7 +1604,6 @@ function shuffleScenery() {
   }
   if (!restored) shuffleScenery();
   applyParams();
-  syncViewControls();
   preview.resetCamera();
   renderLibrary();
   designer.changed();

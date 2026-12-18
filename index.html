@@ -112,23 +112,13 @@
               <option value="stringlight" selected>String Light ornament</option>
             </select>
           </div>
-          <div class="row tight size-row">
-            <label class="inline" title="Outside diameter of the sphere">Sphere Ø <input autocomplete="off" type="number" id="pDiameter" value="80" min="30" max="400" step="1"> mm</label>
-            <label class="inline" id="openingLabel" title="Diameter of the hook ring's hole, where the two hinged hooks print flat (20 mm or more); a bigger opening makes bigger hooks">Opening Ø <input autocomplete="off" type="number" id="pOpening" value="20" min="8" max="60" step="0.5"> mm</label>
-            <label class="inline" id="topOpeningLabel" title="Hole in the top of the tealight sphere (0 for none)" hidden>Top opening Ø <input autocomplete="off" type="number" id="pTop" value="0" min="0" max="400" step="1"> mm</label>
+          <div class="row tight">
+            <button type="button" id="btnModelProps" class="small" title="Sphere size, openings, wall thickness, gamma and the rest of the model settings">Change sizes and model properties…</button>
           </div>
-          <div class="row tight size-row">
-            <span class="inline thickness" title="Wall thickness: min where the design is white (most light), max where it is black (least light)">Thickness <input autocomplete="off" type="number" id="pTMin" value="0.5" min="0.2" max="10" step="0.1" aria-label="Min thickness" title="Min thickness (white)"> – <input autocomplete="off" type="number" id="pTMax" value="4.0" min="0.4" max="20" step="0.1" aria-label="Max thickness" title="Max thickness (black)"> mm</span>
-            <label class="inline" title="Contrast curve: above 1 makes mid-tones thicker (darker), below 1 thinner (brighter)">Gamma <input autocomplete="off" type="number" id="pGamma" value="1.0" min="0.2" max="4" step="0.1"></label>
-          </div>
-          <p id="thicknessWarn" class="hint"></p>
           <div class="row tight">
             <span id="lightingControls" class="lighting-controls">
               <input autocomplete="off" type="color" id="pLightColor" value="#37aae1" title="Light color">
-              <span class="lbl" title="Brightness">Brightness <input autocomplete="off" type="range" class="slider-box" id="pExposure" min="0.2" max="4" step="0.05" value="1.2"></span>
-              <span class="lbl" title="Material opacity">Opacity <input autocomplete="off" type="range" class="slider-box" id="pAttenuation" min="0.3" max="4" step="0.05" value="1.4"></span>
             </span>
-            <label class="check" id="lightOnLabel"><input autocomplete="off" type="checkbox" id="lightOn" checked> Light on</label>
             <label class="check"><input autocomplete="off" type="checkbox" id="autoRotate" checked> Spin</label>
             <button id="btnResetCamera" class="small" title="Put the camera back to the default view">Reset camera</button>
           </div>
@@ -140,7 +130,7 @@
     </section>
   </main>
 
-  <!-- Export: the model settings that aren't above the preview, and the STL download -->
+  <!-- Export: every model setting but the preset, and the STL download -->
   <dialog id="exportDialog" class="export-dialog">
     <h2>Export <button type="button" class="help-btn" data-help="help-model" data-help-title="Model" aria-label="Help: Model" title="Help">?</button></h2>
     <template id="help-model"><p id="modelDesc"></p></template>
@@ -150,6 +140,11 @@
     </div>
     <div class="params">
       <h3 id="modelHeading">Model</h3>
+      <div class="grid">
+        <label title="Outside diameter of the sphere">Sphere Ø (mm) <input autocomplete="off" type="number" id="pDiameter" value="80" min="30" max="400" step="1"></label>
+        <label id="openingLabel" title="Diameter of the hook ring's hole, where the two hinged hooks print flat (20 mm or more); a bigger opening makes bigger hooks">Opening Ø (mm) <input autocomplete="off" type="number" id="pOpening" value="20" min="8" max="60" step="0.5"></label>
+        <label id="topOpeningLabel" title="Hole in the top of the tealight sphere (0 for none)" hidden>Top opening Ø (mm) <input autocomplete="off" type="number" id="pTop" value="0" min="0" max="400" step="1"></label>
+      </div>
       <div class="grid" id="tealightFields">
         <label>Tealight Ø <input autocomplete="off" type="number" id="pTealightDia" value="38" min="10" max="120" step="0.5" title="Standard tealights are 38 mm; some LED ones are 39–40 mm"></label>
         <label>Clearance per side <input autocomplete="off" type="number" id="pTealightClear" value="1.0" min="0" max="5" step="0.1"></label>
@@ -162,6 +157,12 @@
       <p id="modelInfo" class="hint"></p>
       <h3>Print parameters</h3>
       <div class="grid">
+        <label title="Wall thickness where the design is white (most light)">Min thickness (mm) <input autocomplete="off" type="number" id="pTMin" value="0.5" min="0.2" max="10" step="0.1"></label>
+        <label title="Wall thickness where the design is black (least light)">Max thickness (mm) <input autocomplete="off" type="number" id="pTMax" value="4.0" min="0.4" max="20" step="0.1"></label>
+        <label title="Contrast curve: above 1 makes mid-tones thicker (darker), below 1 thinner (brighter)">Gamma <input autocomplete="off" type="number" id="pGamma" value="1.0" min="0.2" max="4" step="0.1"></label>
+      </div>
+      <p id="thicknessWarn" class="hint"></p>
+      <div class="grid">
         <label id="collarLabel" title="Full-thickness band next to openings, for strength">Solid collar width (mm) <input autocomplete="off" type="number" id="pCollar" value="3" min="0" max="50" step="0.5"></label>
         <label class="wide">Relief side
           <select autocomplete="off" id="pRelief">
@@ -173,6 +174,13 @@
         </label>
         <label title="Height compensation: the min (white) thickness is multiplied by this at the top of the print, blending to as set at the bottom, so the top's thin walls glow no brighter than the bottom's (1 = off)">Top brights × <input autocomplete="off" type="number" id="pTopBright" value="1.6" min="0.5" max="3" step="0.05"></label>
         <label title="Height compensation: the max (black) thickness is multiplied by this at the bottom of the print, blending to as set at the top, so the bottom's thick walls are as dark as the top's (1 = off)">Bottom darks × <input autocomplete="off" type="number" id="pBottomDark" value="1.5" min="0.5" max="3" step="0.05"></label>
+        <label title="Stretch the design's brightness so its darkest tones print at max thickness and its brightest at min, ignoring the clipped share of the printed area at each end (weighted by area on the sphere). Applied before gamma, in the preview and the STL.">Auto contrast
+          <select autocomplete="off" id="pAutoContrast">
+            <option value="off">Off</option>
+            <option value="on" selected>On</option>
+          </select>
+        </label>
+        <label title="Auto contrast: share of the printed area allowed to clip to pure black, and the same to pure white, so a few specks don't stop the stretch">Contrast clip (%) <input autocomplete="off" type="number" id="pContrastClip" value="0.5" min="0" max="10" step="0.1"></label>
         <label class="wide">STL mesh detail
           <select autocomplete="off" id="pResolution">
             <option value="0.8">Draft (0.8 mm)</option>
@@ -232,7 +240,7 @@
   <div id="cutter" class="modal" hidden tabindex="-1">
     <div class="modal-box">
       <h2><span id="imgDlgTitle">Image</span> <button type="button" class="help-btn" data-help="help-cutter" data-help-title="Image" aria-label="Help: Image" title="Help">?</button></h2>
-      <template id="help-cutter"><p>Choose <b>Cut-outs</b> to cut circles and rectangles out of this image, or <b>Background</b> to wrap the whole image around the sphere.</p><p>Every cut-out made from the image is listed and outlined on it: pick one (in the list or on the image) to edit it. The active cut-out is blue and stays put while you drag to move the image under it and scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. Pick it again to see the whole image. While “Stay inside the image” is on, the cut can't go past the image's edge. New cuts start with your last shape, size and fade.</p><p>Changes show on the design straight away. To take back everything done in this dialog, close it and press <b>Undo</b> once.</p></template>
+      <template id="help-cutter"><p>Choose <b>Cut-outs</b> to cut circles and rectangles out of this image, or <b>Background</b> to wrap the whole image around the sphere.</p><p>Every cut-out made from the image is listed and outlined on it: pick one (in the list or on the image) to edit it. The active cut-out is blue and stays put while you drag to move the image under it and scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. Pick it again to see the whole image. While “Stay inside the image” is on, the cut can't go past the image's edge. New cuts start with your last shape, size and fade.</p><p><b>Levels…</b> (for a cut-out, or the background image) shows the picture's brightness histogram, with the picture in grayscale as it lands on the design. Drag the markers under it: the black point (darker tones print fully dark), the midtones (right darkens the middle tones, left lightens them) and the white point. <b>Auto</b> goes back to auto levels, which follow the Export dialog's Auto contrast. Esc, Back or a click outside the panel returns to the dialog.</p><p>Changes show on the design straight away. To take back everything done in this dialog, close it and press <b>Undo</b> once.</p></template>
       <div class="cutter-body">
         <div class="cut-stage"><canvas id="cutCanvas"></canvas></div>
         <div class="cut-side">
@@ -261,7 +269,18 @@
               <div class="field">Fade width %
                 <input autocomplete="off" type="range" class="slider-box" id="cutFeather" min="0" max="60" value="25">
               </div>
+              <button type="button" class="small levels-btn" id="cutLevelsBtn" title="Black point, midtones and white point of this cut-out, on its brightness histogram">Levels…</button>
             </div>
+          </div>
+
+          <div id="levelsPanel" class="levels-panel" hidden>
+            <h3>Levels</h3>
+            <canvas id="levelsHist" width="280" height="168" title="Drag the markers: black point (left), midtones (middle), white point (right)"></canvas>
+            <p id="levelsReadout" class="levels-readout"></p>
+            <div class="row">
+              <button type="button" id="levelsAuto" class="small" title="Back to auto levels (the Export dialog's Auto contrast)">Auto</button>
+            </div>
+            <p class="hint">Drag the markers under the histogram: black point, midtones and white point. Esc, Back or a click outside returns to the dialog.</p>
           </div>
 
           <div id="bgPanel" hidden>
@@ -288,6 +307,7 @@
             <div id="bgImageControls">
               <div class="field">Zoom <input autocomplete="off" type="range" class="slider-box" id="bgZoom" min="0.1" max="5" step="0.01" value="1"></div>
               <label class="check" title="Repeat the image left/right so it covers the whole sphere when shifted"><input autocomplete="off" type="checkbox" id="bgWrap" checked> Repeat around sphere</label>
+              <button type="button" class="small levels-btn" id="bgLevelsBtn" title="Black point, midtones and white point of the background image, on its brightness histogram">Levels…</button>
               <div class="row">
                 <button id="bgReset" class="small">Reset position</button>
                 <button id="bgBandsReset" class="small">Reset border lines</button>

@@ -112,3 +112,67 @@ for (const diameter of [40, 80]) {
   results.push(inRange && bgOk);
 }
 if (!results.every(Boolean)) process.exit(1);
+
+// ---- auto contrast
+{
+  const { contrastLevels, thicknessAt } = await import('../js/mesh.js');
+  const W = 256, H = 128;
+  const img = (fn) => {
+    const a = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const v = fn(x, y), j = (y * W + x) * 4;
+      a[j] = a[j + 1] = a[j + 2] = v; a[j + 3] = 255;
+    }
+    return a;
+  };
+  const g = deriveGeometry({ model: 'tealight', diameter: 80, tMin: 0.5, tMax: 4, collar: 3, tealightDiameter: 12, tealightClearance: 0, gamma: 1 });
+  // Mid-grey ramp 64..191 across x: levels land near the ends of the ramp.
+  const ramp = contrastLevels(img((x) => 64 + Math.floor((x / W) * 128)), W, H, g, 0.005);
+  const ok1 = Math.abs(ramp.lo - 64 / 255) < 0.01 && Math.abs(ramp.hi - 192 / 255) < 0.01;
+  console.log(`${ok1 ? 'PASS' : 'FAIL'} contrast levels of a 64..191 ramp: ${ramp.lo.toFixed(3)}..${ramp.hi.toFixed(3)}`);
+  // A few black specks under the clip don't move lo.
+  const specks = contrastLevels(img((x, y) => (x === 5 && y === 60 ? 0 : 64 + Math.floor((x / W) * 128))), W, H, g, 0.005);
+  const ok2 = Math.abs(specks.lo - ramp.lo) < 0.005;
+  console.log(`${ok2 ? 'PASS' : 'FAIL'} specks under the clip are ignored`);
+  // Flat image: no stretch.
+  const flat = contrastLevels(img(() => 128), W, H, g, 0.005);
+  const ok3 = flat.lo === 0 && flat.hi === 1;
+  console.log(`${ok3 ? 'PASS' : 'FAIL'} flat image keeps 0..1`);
+  // Black only in the collar/hole rows (bottom of the image) doesn't count.
+  const holeRows = contrastLevels(img((x, y) => (y >= H - 2 ? 0 : 64 + Math.floor((x / W) * 128))), W, H, g, 0.005);
+  const ok4 = Math.abs(holeRows.lo - ramp.lo) < 0.005;
+  console.log(`${ok4 ? 'PASS' : 'FAIL'} rows outside the printed band are ignored`);
+  // Thickness: the stretched ends reach min and max; off = unchanged.
+  const gOn = deriveGeometry({ ...g, model: 'tealight', diameter: 80, tMin: 0.5, tMax: 4, collar: 3, tealightDiameter: 12, tealightClearance: 0, gamma: 1, topBright: 1, bottomDark: 1, autoContrast: 'on', levels: ramp });
+  const gOff = deriveGeometry({ model: 'tealight', diameter: 80, tMin: 0.5, tMax: 4, collar: 3, tealightDiameter: 12, tealightClearance: 0, gamma: 1, topBright: 1, bottomDark: 1, autoContrast: 'off', levels: ramp });
+  const eq = Math.PI / 2;
+  const ok5 = Math.abs(thicknessAt(gOn, ramp.lo, eq) - 4) < 1e-9 && Math.abs(thicknessAt(gOn, ramp.hi, eq) - 0.5) < 1e-9
+    && Math.abs(thicknessAt(gOff, 0.25, eq) - (4 - 0.25 * 3.5)) < 1e-9;
+  console.log(`${ok5 ? 'PASS' : 'FAIL'} auto contrast maps lo/hi to max/min thickness, off is unchanged`);
+  if (!(ok1 && ok2 && ok3 && ok4 && ok5)) process.exitCode = 1;
+}
+
+// ---- per-layer levels
+{
+  const { autoLevels, levelValue, levelsFor, setAutoLevels, applyLevels, NO_LEVELS } = await import('../js/levels.js');
+  const hist = new Uint32Array(256);
+  for (let v = 40; v <= 200; v++) hist[v] = 100;
+  hist[0] = 10; // specks under the 0.5% clip
+  const a = autoLevels(hist, 0.005);
+  const ok1 = a.lo === 40 / 255 && a.hi === 200 / 255 && a.mid === 0.5;
+  console.log(`${ok1 ? 'PASS' : 'FAIL'} auto levels of a 40..200 histogram: ${Math.round(a.lo * 255)}..${Math.round(a.hi * 255)}`);
+  const l = { lo: 0.2, hi: 0.8, mid: 0.75 };
+  const ok2 = levelValue(0.2, l) === 0 && levelValue(0.8, l) === 1 && Math.abs(levelValue(0.2 + 0.75 * 0.6, l) - 0.5) < 1e-9 && levelValue(0.5, l) < 0.5;
+  console.log(`${ok2 ? 'PASS' : 'FAIL'} levels map black/white points to 0/1 and the midtone marker to 0.5`);
+  setAutoLevels(false, 0.005);
+  const off = levelsFor(undefined, () => hist);
+  setAutoLevels(true, 0.005);
+  const on = levelsFor(undefined, () => hist), own = levelsFor({ lo: 0.1, hi: 0.9 }, () => hist);
+  const ok3 = off === NO_LEVELS && on.lo === a.lo && own.lo === 0.1 && own.mid === 0.5;
+  console.log(`${ok3 ? 'PASS' : 'FAIL'} layers follow Auto contrast unless they have their own levels`);
+  const px = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255, 51, 102, 204, 255]);
+  applyLevels(px, { lo: 0.2, hi: 0.8, mid: 0.5 });
+  const ok4 = px[0] === 0 && px[4] === 255 && px[8] === 0 && px[9] === 85 && px[10] === 255;
+  console.log(`${ok4 ? 'PASS' : 'FAIL'} applyLevels stretches each channel alike`);
+  if (!(ok1 && ok2 && ok3 && ok4)) process.exitCode = 1;
+}
