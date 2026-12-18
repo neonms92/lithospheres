@@ -373,3 +373,4 @@ legend { color: var(--muted); font-size: 12px; }
 .levels-panel .hint { margin: 0; }
 #cutter.levels-mode .cut-side > :not(#levelsPanel) { display: none !important; }
 #cutter.levels-mode .cut-stage canvas { cursor: default; }
+.feather-row { display: flex; align-items: center; gap: 6px; }

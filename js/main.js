@@ -420,6 +420,17 @@ const imageDialog = new ImageDialog($('cutter'), {
   setBackground: setBackgroundImage,
   bgPanel: (entry) => { $('imgDelete').hidden = !entry; $('bgImageControls').hidden = !entry; $('bgFitLabel').hidden = !entry; $('bgUploadBtn').hidden = !!entry; },
   backgroundCanvas: () => designer.bgCanvas,
+  // Fade width's link, as in the layer card: none for the first image cut-out (nothing to link to).
+  featherLink: (item) => {
+    const first = !item || linkSource(item) === item;
+    return { show: !first, linked: !first && !!item.links?.feather };
+  },
+  toggleFeatherLink: (item) => {
+    if (!item || linkSource(item) === item) return;
+    item.links = { ...(item.links || {}), feather: !item.links?.feather };
+    designer.changed(); // linking takes the first cut-out's width straight away
+    syncSelectionInputs();
+  },
   bgLevels: () => designer.bg.levels,
   setBgLevels: (l) => { if (l) designer.bg.levels = l; else delete designer.bg.levels; designer.changed(); },
   close: (active) => {
