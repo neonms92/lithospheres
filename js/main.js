@@ -144,6 +144,7 @@ function applyParams() {
   scheduleModelRefresh();
   const warn = [];
   if (p.tMin >= p.tMax) warn.push('Min thickness should be less than max thickness.');
+  else if (p.reliefSide === 'internal' && 2 * p.tMin >= p.tMax) warn.push('Internal relief needs a max thickness of more than twice the min.');
   if (p.tMin < 0.5) warn.push('Walls under 0.5 mm may print poorly.');
   $('thicknessWarn').textContent = warn.join(' ');
   $('stlStatus').textContent = '';
@@ -1270,6 +1271,7 @@ $('btnResetModel').addEventListener('click', () => {
 $('btnExportStl').addEventListener('click', async () => {
   const p = readParams();
   if (p.tMin >= p.tMax) { $('stlStatus').textContent = 'Min thickness must be less than max thickness.'; return; }
+  if (p.reliefSide === 'internal' && 2 * p.tMin >= p.tMax) { $('stlStatus').textContent = 'Internal relief needs a max thickness of more than twice the min.'; return; }
   if (!confirmHiddenLayers('STL')) return;
   exportDialog.close(); // the busy overlay can't show over a modal dialog
   busy('Building mesh…');

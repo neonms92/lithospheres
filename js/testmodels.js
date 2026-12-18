@@ -145,7 +145,8 @@ export function thicknessTestFn(g, spec = THICKNESS_TEST) {
  * (sphere diameter, test hole, collar, relief side, mesh detail). Its own thicknesses replace min/max.
  */
 export function buildThicknessTest(p, buildModelMesh, deriveGeometry, spec = THICKNESS_TEST) {
-  // Raw millimetres: no height compensation.
+  // Raw millimetres: no height compensation, and no double walls (Internal relief prints as Dynamic).
+  if (p.reliefSide === 'internal') p = { ...p, reliefSide: 'dynamic' };
   const params = testParams(p, Math.min(...spec.light), Math.max(...spec.dark), { topBright: 1, bottomDark: 1 });
   const g = deriveGeometry(params);
   const res = Math.max(0.1, params.resolution || 0.35);
@@ -249,6 +250,7 @@ export function testProblem(p, kind = 'thickness') {
   const hole = p.testHole ?? TEST_DEFAULTS.testHole;
   if (hole > 0.6 * p.diameter) return `The test hole (${hole} mm) is too big for a ${p.diameter} mm sphere: keep it under ${(0.6 * p.diameter).toFixed(0)} mm.`;
   if (kind === 'gamma' && p.diameter < 70) return `The gamma test needs a sphere of at least 70 mm (it is laid out for 80 mm).`;
+  if (kind === 'gamma' && p.reliefSide === 'internal' && 2 * p.tMin >= p.tMax) return 'Internal relief needs a max thickness of more than twice the min.';
   if (kind === 'gamma' && p.tMin >= p.tMax) return 'Min thickness must be less than max thickness.';
   return '';
 }
