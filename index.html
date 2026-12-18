@@ -240,7 +240,7 @@
   <div id="cutter" class="modal" hidden tabindex="-1">
     <div class="modal-box">
       <h2><span id="imgDlgTitle">Image</span> <button type="button" class="help-btn" data-help="help-cutter" data-help-title="Image" aria-label="Help: Image" title="Help">?</button></h2>
-      <template id="help-cutter"><p>Choose <b>Cut-outs</b> to cut circles and rectangles out of this image, or <b>Background</b> to wrap the whole image around the sphere.</p><p>Every cut-out made from the image is listed and outlined on it: pick one (in the list or on the image) to edit it. The active cut-out is blue and stays put while you drag to move the image under it and scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. Pick it again to see the whole image. While “Stay inside the image” is on, the cut can't go past the image's edge. New cuts start with your last shape, size and fade.</p><p><b>Levels…</b> (for a cut-out, or the background image) shows the picture's brightness histogram, with the picture in grayscale as it lands on the design. Drag the markers under it: the black point (darker tones print fully dark), the midtones (right darkens the middle tones, left lightens them) and the white point. <b>Auto</b> goes back to auto levels, which follow the Export dialog's Auto contrast. Esc, Back or a click outside the panel returns to the dialog.</p><p>Changes show on the design straight away. To take back everything done in this dialog, close it and press <b>Undo</b> once.</p></template>
+      <template id="help-cutter"><p>Choose <b>Cut-outs</b> to cut circles and rectangles out of this image, or <b>Background</b> to wrap the whole image around the sphere.</p><p>Every cut-out made from the image is listed and outlined on it: pick one (in the list or on the image) to edit it. The active cut-out is blue and stays put while you drag to move the image under it and scroll (or pinch) to zoom the image. Drag a rectangle's edge to change its proportions. Pick it again to see the whole image. While “Stay inside the image” is on, the cut can't go past the image's edge. New cuts start with your last shape, size and fade.</p><p><b>Levels…</b> (for a cut-out, or the background image) shows the picture's brightness histogram, with the picture in grayscale as it lands on the design. Drag the markers under it: the black point (darker tones print fully dark), the midtones (right darkens the middle tones, left lightens them) and the white point. <b>Auto</b> goes back to auto levels, which follow the Export dialog's Auto contrast. <b>Done</b>, Esc, Back or a click outside the panel returns to the dialog.</p><p>Changes show on the design straight away. To take back everything done in this dialog, close it and press <b>Undo</b> once.</p></template>
       <div class="cutter-body">
         <div class="cut-stage"><canvas id="cutCanvas"></canvas></div>
         <div class="cut-side">
@@ -279,8 +279,9 @@
             <p id="levelsReadout" class="levels-readout"></p>
             <div class="row">
               <button type="button" id="levelsAuto" class="small" title="Back to auto levels (the Export dialog's Auto contrast)">Auto</button>
+              <button type="button" id="levelsDone" class="small primary" title="Back to the rest of the dialog">Done</button>
             </div>
-            <p class="hint">Drag the markers under the histogram: black point, midtones and white point. Esc, Back or a click outside returns to the dialog.</p>
+            <p class="hint">Drag the markers under the histogram: black point, midtones and white point. Done, Esc, Back or a click outside returns to the dialog.</p>
           </div>
 
           <div id="bgPanel" hidden>

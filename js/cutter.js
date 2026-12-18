@@ -123,6 +123,7 @@ export const renderCircle = renderCut;
  *   isBackground(entry)    setBackground(entry, on)       bgPanel(entry)  (show/hide image-only controls)
  *   backgroundCanvas()     close(activeItem)
  *   bgLevels() / setBgLevels(levels or null)  (the background image's own levels)
+ *   featherSet(item)       (its fade width was edited)
  */
 export class ImageDialog {
   constructor(root, hooks) {
@@ -205,7 +206,8 @@ export class ImageDialog {
     this.modeSeg.hidden = !entry;
     this.root.hidden = false;
     this.active = null;
-    this._setActive(this.mode === 'cut' ? active : null, false);
+    // Cut-outs mode starts on the given cut-out, else the image's first one.
+    this._setActive(this.mode === 'cut' ? active || this.cuts()[0] || null : null, false);
     this._syncMode();
     this.root.focus({ preventScroll: true });
   }
@@ -664,6 +666,7 @@ export class ImageDialog {
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
     this.root.querySelector('#levelsAuto').addEventListener('click', () => this._setLevels(null));
+    this.root.querySelector('#levelsDone').addEventListener('click', () => this._hideLevels());
     this.root.querySelector('#cutLevelsBtn').addEventListener('click', () => this._showLevels());
     this.root.querySelector('#bgLevelsBtn').addEventListener('click', () => this._showLevels());
     // A click anywhere outside the panel (the image, the backdrop) returns to the dialog, and does nothing else.
@@ -772,7 +775,13 @@ export class ImageDialog {
       this._edited();
     }, { passive: false });
 
-    this.featherInput.addEventListener('input', () => { if (!this.crop) return; this.crop.feather = numValue(this.featherInput, this.crop.feather); this._draw(); this._commit(); });
+    this.featherInput.addEventListener('input', () => {
+      if (!this.crop) return;
+      this.crop.feather = numValue(this.featherInput, this.crop.feather);
+      this.hooks.featherSet?.(this.active); // a linked fade width is set on the layer it follows
+      this._draw();
+      this._commit();
+    });
     this.fadeInputs.forEach((i) => i.addEventListener('change', () => { if (i.checked && this.crop) { this.crop.fade = i.value; this._draw(); this._commit(); } }));
     this.shapeInputs.forEach((i) => i.addEventListener('change', () => {
       const c = this.crop;

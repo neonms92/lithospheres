@@ -420,6 +420,13 @@ const imageDialog = new ImageDialog($('cutter'), {
   setBackground: setBackgroundImage,
   bgPanel: (entry) => { $('imgDelete').hidden = !entry; $('bgImageControls').hidden = !entry; $('bgFitLabel').hidden = !entry; $('bgUploadBtn').hidden = !!entry; },
   backgroundCanvas: () => designer.bgCanvas,
+  // A cut-out whose fade width is linked follows the first image cut-out, which would undo the edit
+  // on the next render: set it there too, so every layer linked to it takes the new width.
+  featherSet: (item) => {
+    const s = SETTINGS.find((x) => x.key === 'feather');
+    const src = linkSource(item);
+    if (src && src !== item && item.links?.feather && applies(s, src)) s.set(src, item.crop.feather);
+  },
   bgLevels: () => designer.bg.levels,
   setBgLevels: (l) => { if (l) designer.bg.levels = l; else delete designer.bg.levels; designer.changed(); },
   close: (active) => {
