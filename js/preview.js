@@ -6,15 +6,6 @@ import { deriveGeometry, spherePoint, vOfTheta } from './mesh.js';
 
 const RELIEF_SHARE = { inside: 0, outside: 1, shared: 0.5, dynamic: -1, internal: -1 };
 
-const roomLight = /* glsl */ `
-  // Roomlight on the plastic, so the relief shows where little light comes through.
-  vec3 roomLight(vec3 n, vec3 v) {
-    vec3 l = normalize(vec3(-0.75, 0.6, 0.45));
-    float spec = pow(max(dot(n, normalize(l + v)), 0.0), 24.0);
-    return vec3(0.80, 0.90, 1.0) * (0.008 + 0.07 * max(dot(n, l), 0.0) + 0.02 * spec);
-  }
-`;
-
 // The lithophane's real relief, worked out on the GPU from the design texture so it follows every edit
 // live. This mirrors thicknessAt, rangeAt, outerShare and buildShell in mesh.js: keep them in step.
 const reliefCommon = /* glsl */ `
@@ -69,17 +60,13 @@ const fragmentShader = /* glsl */ `
   varying vec3 vDir, vPos, vViewPos;
   varying float vSkin, vRim;
   ${reliefCommon}
-  ${roomLight}
 
-  // Surface normal from the slope of the skin around this point (pointing away from the centre).
-  vec3 reliefNormal(vec3 dir, float theta) {
+  // Normal of the inner skin from its slope around this point (pointing away from the centre).
+  vec3 innerNormal(vec3 dir, float theta) {
     const vec2 e = vec2(1.0 / 1024.0, 1.0 / 512.0);
     float s = max(sin(theta), 0.02);
-    vec2 a = skinRadii(vUv - vec2(e.x, 0.0)), b = skinRadii(vUv + vec2(e.x, 0.0));
-    vec2 c = skinRadii(vUv - vec2(0.0, e.y)), d = skinRadii(vUv + vec2(0.0, e.y));
-    bool inner = vSkin > 0.5;
-    float du = (inner ? b.y - a.y : b.x - a.x) / (2.0 * e.x * 6.2831853);
-    float dt = (inner ? d.y - c.y : d.x - c.x) / (2.0 * e.y * thetaRange);
+    float du = (skinRadii(vUv + vec2(e.x, 0.0)).y - skinRadii(vUv - vec2(e.x, 0.0)).y) / (2.0 * e.x * 6.2831853);
+    float dt = (skinRadii(vUv + vec2(0.0, e.y)).y - skinRadii(vUv - vec2(0.0, e.y)).y) / (2.0 * e.y * thetaRange);
     vec3 east = normalize(vec3(dir.z, 0.0, -dir.x) + vec3(1e-6, 0.0, 0.0));
     vec3 south = cross(east, dir);
     return normalize(dir - (east * du / s + south * dt) / length(vPos));
@@ -91,19 +78,17 @@ const fragmentShader = /* glsl */ `
     float theta = thetaStart + vUv.y * thetaRange;
     vec3 col;
     if (vRim > 0.5) {
-      vec3 n = normalize(normalMatrix * vec3(0.0, sign(dir.y), 0.0));
-      col = lightColor * exp(-mu * (tMax - tMin)) * exposure + roomLight(n, v);
+      col = lightColor * exp(-mu * (tMax - tMin)) * exposure;
     } else if (vSkin > 0.5) {
       // The inside, seen through an opening, faces the light and glows brightly.
-      col = lightColor * 1.4 * (0.5 + 0.5 * dot(reliefNormal(dir, theta), dir)) * exposure;
+      col = lightColor * 1.4 * (0.5 + 0.5 * dot(innerNormal(dir, theta), dir)) * exposure;
     } else {
       // The glow uses the thickness without height compensation: that only evens out how the top and
       // bottom of a print look, so this is what the print should look like lit. Light from near the
       // centre crosses the shell along the radius, but is seen through a slanted path near the edge.
       float t = isCollar(theta) ? tMax : tMax - openness(vUv) * (tMax - tLight);
       float cosA = max(abs(dot(normalize(normalMatrix * dir), v)), 0.3);
-      col = lightColor * exp(-mu * (t / cosA - tMin)) * exposure
-        + roomLight(normalize(normalMatrix * reliefNormal(dir, theta)), v);
+      col = lightColor * exp(-mu * (t / cosA - tMin)) * exposure;
     }
     col = vec3(1.0) - exp(-col * 1.6); // soft tone map
     gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
@@ -130,7 +115,6 @@ const solidFragment = /* glsl */ `
   uniform vec3 lightColor, tint;
   varying vec3 vNormalV;
   varying vec3 vViewPos;
-  ${roomLight}
   void main() {
     #include <clipping_planes_fragment>
     vec3 n = normalize(vNormalV);
@@ -139,7 +123,7 @@ const solidFragment = /* glsl */ `
     if (lightOn > 0.5) {
       float cosA = max(abs(dot(n, v)), 0.3);
       float trans = exp(-mu * (thickness / cosA - tMin));
-      col = lightColor * tint * trans * exposure + roomLight(gl_FrontFacing ? n : -n, v);
+      col = lightColor * tint * trans * exposure;
       col = vec3(1.0) - exp(-col * 1.6);
     } else {
       vec3 l = normalize(vec3(0.4, 0.8, 0.6));
