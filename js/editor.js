@@ -12,6 +12,7 @@ export const newId = () => nextId++;
 export const bumpId = (n) => { nextId = Math.max(nextId, n + 1); };
 
 const HANDLE = 14; // handle size in display px
+export const RIBBON_RATIO = 2; // a rectangle this many times longer than wide can lie as a ribbon
 export const DEFAULT_BANDS = { cutTop: 0, fadeTop: 0, fadeBottom: 1, cutBottom: 1 };
 export const BAND_KEYS = ['cutTop', 'fadeTop', 'fadeBottom', 'cutBottom'];
 const BAND_TAB = 46; // width of the grab tab at each end of a band line, css px
@@ -38,6 +39,8 @@ export class Designer extends EventTarget {
     this.roundOnSphere = true;
     this.guides = { theta0: 0, theta1: Math.PI, collarTop: -1, collarBottom: 10 };
     this.grayscale = false;
+    // Trial option: long rectangle cut-outs (2:1 or longer) lie as a ribbon like text does.
+    this.ribbonRects = false;
 
     this._dirty = true;
     this._drag = null;
@@ -186,9 +189,25 @@ export class Designer extends EventTarget {
     return [item.x + x, item.y + y];
   }
 
-  /** How an item lies on the sphere: text as a (bendable) band along its baseline, the rest as a flat sticker. */
+  /**
+   * The direction (degrees, like rotation) an item lies along as a band on the sphere, or null for a flat
+   * sticker. Text always runs along its baseline. With ribbonRects on, a rectangle cut-out at least twice as
+   * long as it is wide runs along its long side; squarish rectangles and circles stay stickers.
+   */
+  bandAngle(item) {
+    const rot = item.rotation || 0;
+    if (item.type === 'text') return rot;
+    if (!this.ribbonRects || item.type !== 'circle' || item.crop?.shape !== 'rect') return null;
+    const [hw, hh] = this.halfSize(item);
+    if (hw >= RIBBON_RATIO * hh) return rot;
+    if (hh >= RIBBON_RATIO * hw) return rot + 90;
+    return null;
+  }
+
+  /** How an item lies on the sphere: as a (bendable) band along its length (see bandAngle), or as a flat sticker. */
   _frame(item) {
-    return frameAt(SRC_W, SRC_H, item.x, item.y, item.type === 'text' ? { band: item.rotation || 0, bend: item.bend || 0 } : undefined);
+    const band = this.bandAngle(item);
+    return frameAt(SRC_W, SRC_H, item.x, item.y, band == null ? undefined : { band, bend: item.bend || 0 });
   }
 
   /** An item's box outline in source px, edges subdivided so it follows the sphere warp. */
