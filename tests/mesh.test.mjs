@@ -1,7 +1,7 @@
 // Checks that the exported shell is a closed, consistently oriented (watertight) mesh.
 // Run with: node tests/mesh.test.mjs
 import { buildModelMesh, meshToBinarySTL, deriveGeometry, rangeAt } from '../js/mesh.js';
-import { buildThicknessTest, buildGammaTest, gammaTestFn, testParams } from '../js/testmodels.js';
+import { buildThicknessTest, buildGammaTest, gammaTestFn, testParams, testProblem, GAMMA_TEST_SMALL } from '../js/testmodels.js';
 
 function check(label, params, sample, opts) {
   const m = opts?.built ?? buildModelMesh(params, sample, opts);
@@ -92,6 +92,17 @@ for (const diameter of [40, 80]) {
   }
   results.push(check('height compensation, string light, dynamic, print orientation',
     { ...comp, ...ornament, tMin: 0.5, tMax: 4, topBright: 1.6, bottomDark: 1.5, reliefSide: 'dynamic' }, pattern, { forPrint: true }));
+}
+// Compact gamma test for small spheres: closed, and its bars, strips and labels clear the solid collar.
+{
+  const p = { ...base, diameter: 40, tMin: 0.5, tMax: 4, topBright: 1.6, bottomDark: 1.5, reliefSide: 'internal', testHole: 12, resolution: 0.35 };
+  results.push(check('gamma test, 40 mm, internal relief', p, null, { built: buildGammaTest(p, buildModelMesh, deriveGeometry, rangeAt) }));
+  const g = deriveGeometry(testParams(p, p.tMin, p.tMax)), s = GAMMA_TEST_SMALL, deg = 180 / Math.PI;
+  const low = 90 - g.collarBottom * deg;
+  const bars = -s.barLat - (s.border / g.R) * deg, strips = s.stripLats[2] - ((s.stripH / 2 + s.border + s.spur) / g.R) * deg;
+  const ok = bars > low && strips > low && !testProblem(p, 'gamma') && !!testProblem({ ...p, diameter: 39 }, 'gamma');
+  console.log(`${ok ? 'PASS' : 'FAIL'} compact gamma test clears the collar (${low.toFixed(1)}°; bars ${bars.toFixed(1)}°, strips ${strips.toFixed(1)}°)`);
+  results.push(ok);
 }
 // Internal relief: closed, smooth on both sides, walls never under min thickness, and the same
 // amount of plastic as Dynamic relief with twice the min thickness.
