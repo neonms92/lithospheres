@@ -989,11 +989,20 @@ function arrangeLayers(items = designer.items, fresh = true, shrink = false) {
     }
   }
   const PAD = 6;
-  // Alternate raised and lowered only as far as the tightest neighbouring pair needs. Pairs on the
-  // same level (only across the seam when the count is odd) can't be helped by this.
+  // Alternate raised and lowered only as far as the tightest neighbouring pair needs. Each item sits
+  // lift[i] * offset below the equator. An even count simply alternates. An odd count can't alternate
+  // all the way round (the two items either side of the seam would share a level), so it follows the
+  // fastest sine wave that still closes round the sphere: a zigzag whose swing is full at the front
+  // and eases to nothing at the first layer, beside the seam, so no neighbours share a level.
+  // Its tightest neighbours differ by only sin(PI / n), so when that would need more than the
+  // furthest stagger, the wave is squared off (`sharp`), down to plain alternating with just the
+  // first layer on the equator, where every neighbouring pair differs by at least a whole offset.
+  const wave = items.map((_, i) => (n % 2 === 0 ? (i % 2 ? 1 : -1) : Math.sin((Math.PI * (n - 1) * i) / n)));
+  let lift = wave;
+  const setSharpness = (sharp) => { lift = wave.map((w) => Math.max(-1, Math.min(1, w * sharp))); };
   const pairs = [];
   for (let i = 0; i + 1 < n; i++) pairs.push([i, i + 1]);
-  if (n > 2 && n % 2 === 0) pairs.push([n - 1, 0]);
+  if (n > 2) pairs.push([n - 1, 0]);
   const g = designer.guides;
   const yTop = (g.theta0 / Math.PI) * SRC_H, yBottom = (g.theta1 / Math.PI) * SRC_H;
   // Stay well inside the printed band (clear of the String Light cap or the tealight opening).
@@ -1019,15 +1028,16 @@ function arrangeLayers(items = designer.items, fresh = true, shrink = false) {
     };
     let offset = 0, want = 0;
     for (let iter = 0; iter < 4; iter++) {
-      // Off the equator the canvas stretches sideways a little more, so re-check at the new offset.
-      const st = designer.stretchAt(SRC_H / 2 - offset);
-      want = Math.max(0, ...pairs.map(([i, j]) => needDy(i, j, st))) / 2;
+      // Off the equator the canvas stretches sideways a little more, so re-check at the new offset
+      // (for each pair at the height of whichever of the two sits further out).
+      const st = (i, j) => designer.stretchAt(SRC_H / 2 - Math.max(Math.abs(lift[i]), Math.abs(lift[j])) * offset);
+      want = Math.max(0, ...pairs.map(([i, j]) => needDy(i, j, st(i, j)) / Math.abs(lift[i] - lift[j])));
       offset = fullStagger ? maxOffset : Math.min(want, maxOffset);
     }
-    if (!shrink) return { offset, over: 0 };
+    if (!shrink) return { offset, want, over: 0 };
     // How far the closest two round cut-outs still overlap once placed (any two, not only
     // neighbours: crowded ones also reach the next-but-one on their own level).
-    const y = (i) => SRC_H / 2 + (offset > 0.5 ? (i % 2 ? offset : -offset) : 0);
+    const y = (i) => SRC_H / 2 + (offset > 0.5 ? lift[i] * offset : 0);
     let over = 0;
     for (let i = 0; i < n; i++) {
       if (!round[i]) continue;
@@ -1039,8 +1049,22 @@ function arrangeLayers(items = designer.items, fresh = true, shrink = false) {
         over = Math.max(over, radius[i] + radius[j] + PAD - Math.hypot((cols * gap) / st, dyy));
       }
     }
-    return { offset, over };
+    return { offset, want, over };
   };
+  if (n % 2 && n > 1 && layout().want > maxOffset) {
+    // Square the wave off only as far as needed to fit within the furthest stagger.
+    const sharpest = 1 / Math.sin(Math.PI / n); // every item but the first at +-1
+    let lo = 1, hi = sharpest;
+    setSharpness(hi);
+    if (layout().want <= maxOffset) {
+      for (let iter = 0; iter < 12; iter++) {
+        const mid = (lo + hi) / 2;
+        setSharpness(mid);
+        if (layout().want > maxOffset) lo = mid; else hi = mid;
+      }
+      setSharpness(hi);
+    }
+  }
   let { offset, over } = layout();
   // Auto-arranging new cut-outs: once even the furthest stagger can't keep them apart, shrink the
   // biggest round cut-outs to the largest common size that fits (no smaller than MIN_FIT).
@@ -1063,7 +1087,7 @@ function arrangeLayers(items = designer.items, fresh = true, shrink = false) {
   if (fresh) arrangedAt = new Map();
   items.forEach((it, i) => {
     it.x = (i + 0.5) * gap;
-    it.y = SRC_H / 2 + (crowded ? (i % 2 ? offset : -offset) : 0);
+    it.y = SRC_H / 2 + (crowded ? lift[i] * offset : 0);
     arrangedAt.set(it.id, [it.x, it.y]);
   });
   designer.changed();
