@@ -1,7 +1,7 @@
 // Checks that the exported shell is a closed, consistently oriented (watertight) mesh.
 // Run with: node tests/mesh.test.mjs
 import { buildModelMesh, meshToBinarySTL, deriveGeometry, rangeAt } from '../js/mesh.js';
-import { buildThicknessTest, buildGammaTest, gammaTestFn, testParams } from '../js/testmodels.js';
+import { buildThicknessTest, buildGammaTest, gammaTestFn, testParams, testProblem, GAMMA_TEST_SMALL } from '../js/testmodels.js';
 
 function check(label, params, sample, opts) {
   const m = opts?.built ?? buildModelMesh(params, sample, opts);
@@ -92,6 +92,78 @@ for (const diameter of [40, 80]) {
   }
   results.push(check('height compensation, string light, dynamic, print orientation',
     { ...comp, ...ornament, tMin: 0.5, tMax: 4, topBright: 1.6, bottomDark: 1.5, reliefSide: 'dynamic' }, pattern, { forPrint: true }));
+}
+// Compact gamma test for small spheres: closed, and its bars, strips and labels clear the solid collar.
+{
+  const p = { ...base, diameter: 40, tMin: 0.5, tMax: 4, topBright: 1.6, bottomDark: 1.5, reliefSide: 'internal', testHole: 12, resolution: 0.35 };
+  results.push(check('gamma test, 40 mm, internal relief', p, null, { built: buildGammaTest(p, buildModelMesh, deriveGeometry, rangeAt) }));
+  const g = deriveGeometry(testParams(p, p.tMin, p.tMax)), s = GAMMA_TEST_SMALL, deg = 180 / Math.PI;
+  const low = 90 - g.collarBottom * deg;
+  const bars = -s.barLat - (s.border / g.R) * deg, strips = s.stripLats[2] - ((s.stripH / 2 + s.border + s.spur) / g.R) * deg;
+  const ok = bars > low && strips > low && !testProblem(p, 'gamma') && !!testProblem({ ...p, diameter: 39 }, 'gamma');
+  console.log(`${ok ? 'PASS' : 'FAIL'} compact gamma test clears the collar (${low.toFixed(1)}°; bars ${bars.toFixed(1)}°, strips ${strips.toFixed(1)}°)`);
+  results.push(ok);
+}
+// Internal relief: closed, smooth on both sides, walls never under min thickness, and the same
+// amount of plastic as Dynamic relief with twice the min thickness.
+{
+  const p = { ...base, tMin: 0.5, tMax: 4, topBright: 1.6, bottomDark: 1.5, reliefSide: 'internal', resolution: 0.7 };
+  const orn = { ...ornament, ...p, model: 'stringlight', diameter: 80, opening: 20 };
+  results.push(
+    check('internal relief, tealight', p, pattern),
+    check('internal relief, tealight, top opening', { ...p, topOpening: 20 }, pattern),
+    check('internal relief, closed sphere, all black', { ...p, tealightDiameter: 0, tealightClearance: 0 }, () => 0),
+    check('internal relief, all white', p, () => 1),
+    check('internal relief, string light, print orientation', orn, pattern, { forPrint: true }),
+    check('internal relief, gamma test', p, null, { built: buildGammaTest({ ...p, testHole: 12 }, buildModelMesh, deriveGeometry, rangeAt) }),
+    check('thickness test ignores internal relief', p, null, { built: buildThicknessTest({ ...p, testHole: 12 }, buildModelMesh, deriveGeometry) }),
+  );
+  const volume = (q) => {
+    const { positions: P, indices: I } = buildModelMesh(q, pattern);
+    let v = 0;
+    for (let t = 0; t < I.length; t += 3) {
+      const [a, b, c] = [I[t] * 3, I[t + 1] * 3, I[t + 2] * 3];
+      v += (P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1]) - P[a + 1] * (P[b] * P[c + 2] - P[b + 2] * P[c]) + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c])) / 6;
+    }
+    return v;
+  };
+  // Near the collars: the inner skin steps inward there, and the gap must stay a full wall clear of it.
+  let stepOk = true;
+  for (const q of [p, { ...p, topOpening: 20 }, orn]) {
+    const g = deriveGeometry(q), P = buildModelMesh(q, () => 1).positions, skin = [], gap = [];
+    for (let i = 0; i < P.length; i += 3) {
+      const r = Math.hypot(P[i], P[i + 1], P[i + 2]), theta = Math.acos(P[i + 1] / r);
+      if (theta < g.theta0 + 1e-4 || theta > g.theta1 - 1e-4 || r > g.R - 0.4 || P[i + 2] > 0 || Math.abs(P[i]) > 0.01) continue; // the column at u = 0
+      const collar = theta <= g.collarTop || theta >= g.collarBottom;
+      const inner = g.R - (collar ? g.tMax : rangeAt(g, theta).tMax);
+      (Math.abs(r - inner) < 2e-3 ? skin : gap).push([theta, r]);
+    }
+    if (g.theta0 > 0) skin.push([g.theta0, g.Ri]);
+    skin.sort((x, y) => x[0] - y[0]);
+    const own = gap.filter(([, r]) => r > g.R - rangeAt(g, Math.PI / 2).tMax * 1.3 - 1); // not the neck and hooks
+    if (own.length < 50 || skin.length < 50) stepOk = false;
+    for (const [theta, r] of own) {
+      const k = skin.findIndex(([x]) => x >= theta);
+      if (k < 1) continue;
+      const [x0, r0] = skin[k - 1], [x1, r1] = skin[k];
+      if (r - (r0 + ((r1 - r0) * (theta - x0)) / (x1 - x0 || 1)) < 0.5 - 5e-3) stepOk = false;
+    }
+  }
+  console.log(`${stepOk ? 'PASS' : 'FAIL'} internal relief: the gap keeps a full wall from the inner skin next to collars`);
+  results.push(stepOk);
+  const a = volume(p), b = volume({ ...p, reliefSide: 'dynamic', tMin: 1 });
+  const g = deriveGeometry(p), P = buildModelMesh(p, pattern).positions;
+  let wallOk = true;
+  for (let i = 0; i < P.length; i += 3) {
+    const r = Math.hypot(P[i], P[i + 1], P[i + 2]), theta = Math.acos(P[i + 1] / r);
+    if (theta >= g.collarBottom - 1e-3) continue;
+    const inner = g.R - rangeAt(g, theta).tMax;
+    const onSkin = Math.abs(r - g.R) < 1e-3 || Math.abs(r - inner) < 1e-3;
+    if (!onSkin && (r > g.R - 0.5 + 1e-3 || r < inner + 0.5 - 1e-3)) wallOk = false;
+  }
+  const ok = Math.abs(a / b - 1) < 0.02 && wallOk && rangeAt(g, Math.PI).tMin === 1;
+  console.log(`${ok ? 'PASS' : 'FAIL'} internal relief: smooth walls of min thickness, volume ${a.toFixed(0)} vs ${b.toFixed(0)} mm³`);
+  results.push(ok);
 }
 // Gamma test: closed mesh, every thickness inside the local range, the background at its midpoint.
 {

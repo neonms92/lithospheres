@@ -106,6 +106,10 @@ export function deriveGeometry(p) {
   const tMax = Math.min(Math.max(p.tMax, 0.1), R * 0.5);
   const tMin = Math.min(Math.max(p.tMin, 0.05), tMax);
   const Ri = R - tMax;
+  // Internal relief: two smooth walls of min thickness with the relief sealed between them, so the
+  // brightest the model can be is both walls together.
+  const internal = p.reliefSide === 'internal';
+  const shell = internal ? Math.min(tMin, tMax / 2) : 0;
 
   let top, bottom, neck = null;
   if (model === 'stringlight') {
@@ -123,7 +127,8 @@ export function deriveGeometry(p) {
   // (only the edge row itself is held at full thickness to meet the cap).
   const collarAng = model === 'stringlight' ? 0 : Math.max(0, p.collar || 0) / R;
   return {
-    model, R, Ri, tMin, tMax, neck,
+    model, R, Ri, tMin, tMax, neck, shell,
+    tLight: internal ? 2 * shell : tMin, // wall thickness of white, before height compensation
     theta0, theta1,
     // The design canvas always spans the whole sphere, pole to pole, for every preset, so a design
     // sits in the same place (and its round-on-sphere stretch is right) whichever model prints it.
@@ -140,7 +145,7 @@ export function deriveGeometry(p) {
     // Height compensation (see rangeAt): 1 = off.
     topBright: p.topBright > 0 ? p.topBright : 1,
     bottomDark: p.bottomDark > 0 ? p.bottomDark : 1,
-    reliefSide: ['outside', 'shared', 'dynamic'].includes(p.reliefSide) ? p.reliefSide : 'inside',
+    reliefSide: ['outside', 'shared', 'dynamic', 'internal'].includes(p.reliefSide) ? p.reliefSide : 'inside',
     // Auto contrast (see contrastLevels): brightness lumLo..lumHi is stretched to 0..1.
     ...(p.autoContrast === 'on' && p.levels ? { lumLo: p.levels.lo, lumHi: p.levels.hi } : { lumLo: 0, lumHi: 1 }),
   };
@@ -181,12 +186,14 @@ export function contrastLevels(rgba, w, h, g, clip = 0.005) {
  * 1 = all outside, 0.5 = shared. "Dynamic" follows the height in the print orientation: inside at
  * the bottom (where outward bumps would start in mid-air), shared at the equator, outside at the
  * top. The String Light prints neck-down (upside down), the Tealight sits on its bottom rim.
+ * "Internal" splits its filling between the two walls by the same rule, so the filling always
+ * builds up from the wall below it.
  */
 export function outerShare(g, theta) {
   switch (g.reliefSide) {
     case 'outside': return 1;
     case 'shared': return 0.5;
-    case 'dynamic': return printHeight(g, theta);
+    case 'dynamic': case 'internal': return printHeight(g, theta);
     default: return 0;
   }
 }
@@ -210,7 +217,7 @@ export function printHeight(g, theta) {
 export function rangeAt(g, theta) {
   const h = printHeight(g, theta);
   const tMax = Math.min(g.tMax * (1 + ((g.bottomDark ?? 1) - 1) * (1 - h)), g.R * 0.5);
-  const tMin = Math.min(g.tMin * (1 + ((g.topBright ?? 1) - 1) * h), tMax);
+  const tMin = Math.min(g.tLight * (1 + ((g.topBright ?? 1) - 1) * h), tMax);
   return { tMin, tMax };
 }
 
@@ -277,8 +284,10 @@ function buildShell(mb, g, params, sample, thickness) {
   const tAt = thickness
     ? (u, v, theta) => (isCollar(theta) ? g.tMax : thickness(u, theta))
     : (u, v, theta) => thicknessAt(g, sample(u, v), theta);
-  const outerAt = (u, v, theta) => g.R - share(theta) * (refMax(theta) - tAt(u, v, theta));
+  const internal = g.reliefSide === 'internal';
+  const outerAt = (u, v, theta) => internal ? g.R : g.R - share(theta) * (refMax(theta) - tAt(u, v, theta));
   const innerAt = (u, v, theta) => {
+    if (internal) return g.R - refMax(theta);
     const t = tAt(u, v, theta);
     return g.R - t + share(theta) * (t - refMax(theta));
   };
@@ -318,7 +327,7 @@ function buildShell(mb, g, params, sample, thickness) {
   };
 
   // The outer and inner skins may span slightly different angles (flat openings).
-  const smoothOuter = g.reliefSide === 'inside', smoothInner = g.reliefSide === 'outside';
+  const smoothOuter = internal || g.reliefSide === 'inside', smoothInner = g.reliefSide === 'outside';
   const outerRows = rowsFor(g.theta0, g.theta1, outerAt, smoothOuter ? smoothStep : 1);
   const innerRows = rowsFor(g.theta0Inner, g.theta1Inner, innerAt, smoothInner ? smoothStep : 1);
 
@@ -354,6 +363,34 @@ function buildShell(mb, g, params, sample, thickness) {
       mb.tri(A[j], B[j], A[j1]);
       mb.tri(A[j1], B[j], B[j1]);
     }
+  }
+  if (internal) {
+    // The sealed gap between the two walls: as wide as the picture is bright, and closed off before
+    // the collars and the cap, past the row where the inner wall steps from the collar's thickness
+    // to the local one, leaving a solid band two walls wide to carry the inner wall. It never quite closes, so it stays one clean surface; a gap this
+    // narrow disappears in the slicer. Built like a solid, then turned inside out.
+    const minGap = 0.01, margin = (g.theta1 - g.theta0) / M + (2 * g.shell) / g.R;
+    const gapAt = (u, v, theta) => Math.max(refMax(theta) - Math.max(tAt(u, v, theta), 2 * g.shell), minGap);
+    const gapOuter = (u, v, theta) => {
+      const filling = Math.max(refMax(theta) - 2 * g.shell - gapAt(u, v, theta), 0);
+      return g.R - g.shell - (1 - share(theta)) * filling;
+    };
+    const t0 = isPole(g.theta0) ? g.theta0 : Math.max(g.collarTop, g.theta0, g.theta0Inner) + margin;
+    const t1 = isPole(g.theta1) ? g.theta1 : Math.min(g.collarBottom, g.theta1, g.theta1Inner) - margin;
+    const from = mb.idx.length;
+    const gapO = rowsFor(t0, t1, gapOuter, 1);
+    const gapI = rowsFor(t0, t1, (u, v, theta) => gapOuter(u, v, theta) - gapAt(u, v, theta), 1);
+    stitch(gapO, true);
+    stitch(gapI, false);
+    for (const [pole, A, B] of [[isPole(t0), gapO[0], gapI[0]], [isPole(t1), gapI[gapI.length - 1], gapO[gapO.length - 1]]]) {
+      if (pole) continue;
+      for (let j = 0; j < N; j++) {
+        const j1 = (j + 1) % N;
+        mb.tri(A[j], A[j1], B[j]);
+        mb.tri(B[j], A[j1], B[j1]);
+      }
+    }
+    for (let i = from; i < mb.idx.length; i += 3) [mb.idx[i + 1], mb.idx[i + 2]] = [mb.idx[i + 2], mb.idx[i + 1]];
   }
   return { columns: N, rows: M };
 }

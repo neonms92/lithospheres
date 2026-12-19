@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { deriveGeometry, spherePoint, vOfTheta } from './mesh.js';
 
-const RELIEF_SHARE = { inside: 0, outside: 1, shared: 0.5, dynamic: -1 };
+const RELIEF_SHARE = { inside: 0, outside: 1, shared: 0.5, dynamic: -1, internal: -1 };
 
 const roomLight = /* glsl */ `
   // Roomlight on the plastic, so the relief shows where little light comes through.
@@ -22,6 +22,7 @@ const reliefCommon = /* glsl */ `
   uniform float tMin, tMax, gamma, lumLo, lumHi;
   uniform float collarTop, collarBottom, thetaStart, thetaRange;
   uniform float radius, topBright, bottomDark, reliefShare, neckDown; // reliefShare < 0: dynamic
+  uniform float tLight, internalRelief; // tLight: thickness of white (both walls with internal relief)
 
   bool isCollar(float theta) { return theta <= collarTop + 1e-5 || theta >= collarBottom - 1e-5; }
   // 0 (max thickness) .. 1 (min thickness), after auto contrast and gamma.
@@ -35,7 +36,8 @@ const reliefCommon = /* glsl */ `
     if (isCollar(theta)) return vec2(radius, radius - tMax);
     float h = 0.5 + 0.5 * (neckDown > 0.5 ? -cos(theta) : cos(theta)); // print height
     float hi = min(tMax * (1.0 + (bottomDark - 1.0) * (1.0 - h)), radius * 0.5);
-    float lo = min(tMin * (1.0 + (topBright - 1.0) * h), hi);
+    float lo = min(tLight * (1.0 + (topBright - 1.0) * h), hi);
+    if (internalRelief > 0.5) return vec2(radius, radius - hi); // smooth both sides
     float t = hi - openness(at) * (hi - lo);
     float outer = radius - (reliefShare < 0.0 ? h : reliefShare) * (hi - t);
     return vec2(outer, outer - t);
@@ -98,7 +100,7 @@ const fragmentShader = /* glsl */ `
       // The glow uses the thickness without height compensation: that only evens out how the top and
       // bottom of a print look, so this is what the print should look like lit. Light from near the
       // centre crosses the shell along the radius, but is seen through a slanted path near the edge.
-      float t = isCollar(theta) ? tMax : tMax - openness(vUv) * (tMax - tMin);
+      float t = isCollar(theta) ? tMax : tMax - openness(vUv) * (tMax - tLight);
       float cosA = max(abs(dot(normalize(normalMatrix * dir), v)), 0.3);
       col = lightColor * exp(-mu * (t / cosA - tMin)) * exposure
         + roomLight(normalize(normalMatrix * reliefNormal(dir, theta)), v);
@@ -178,6 +180,7 @@ export class SpherePreview {
       lightColor: { value: new THREE.Color(1.0, 0.85, 0.65) },
       lightOn: { value: 1 },
       radius: { value: 40 }, topBright: { value: 1 }, bottomDark: { value: 1 },
+      tLight: { value: 0.5 }, internalRelief: { value: 0 },
       reliefShare: { value: -1 }, neckDown: { value: 1 },
     };
     this.material = new THREE.ShaderMaterial({
@@ -315,6 +318,7 @@ export class SpherePreview {
     u.collarTop.value = g.collarTop; u.collarBottom.value = g.collarBottom;
     u.thetaStart.value = g.vTheta0; u.thetaRange.value = g.vTheta1 - g.vTheta0;
     u.radius.value = g.R; u.topBright.value = g.topBright; u.bottomDark.value = g.bottomDark;
+    u.tLight.value = g.tLight; u.internalRelief.value = g.reliefSide === 'internal' ? 1 : 0;
     u.reliefShare.value = RELIEF_SHARE[g.reliefSide]; u.neckDown.value = g.model === 'stringlight' ? 1 : 0;
     u.lumLo.value = g.lumLo; u.lumHi.value = g.lumHi;
     u.lightOn.value = p.lightOn ? 1 : 0;
