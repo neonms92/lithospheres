@@ -4,58 +4,93 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { deriveGeometry, spherePoint, vOfTheta } from './mesh.js';
 
+const RELIEF_SHARE = { inside: 0, outside: 1, shared: 0.5, dynamic: -1, internal: -1 };
+
+// The lithophane's real relief, worked out on the GPU from the design texture so it follows every edit
+// live. This mirrors thicknessAt, rangeAt, outerShare and buildShell in mesh.js: keep them in step.
+const reliefCommon = /* glsl */ `
+  uniform sampler2D map;
+  uniform float tMin, tMax, gamma, lumLo, lumHi;
+  uniform float collarTop, collarBottom, thetaStart, thetaRange;
+  uniform float radius, topBright, bottomDark, reliefShare, neckDown; // reliefShare < 0: dynamic
+  uniform float tLight, internalRelief; // tLight: thickness of white (both walls with internal relief)
+
+  bool isCollar(float theta) { return theta <= collarTop + 1e-5 || theta >= collarBottom - 1e-5; }
+  // 0 (max thickness) .. 1 (min thickness), after auto contrast and gamma.
+  float openness(vec2 at) {
+    float lum = (dot(textureLod(map, at, 0.0).rgb, vec3(0.2126, 0.7152, 0.0722)) - lumLo) / (lumHi - lumLo);
+    return pow(clamp(lum, 0.0, 1.0), gamma);
+  }
+  // Radius of the outer (x) and inner (y) skin.
+  vec2 skinRadii(vec2 at) {
+    float theta = thetaStart + at.y * thetaRange;
+    if (isCollar(theta)) return vec2(radius, radius - tMax);
+    float h = 0.5 + 0.5 * (neckDown > 0.5 ? -cos(theta) : cos(theta)); // print height
+    float hi = min(tMax * (1.0 + (bottomDark - 1.0) * (1.0 - h)), radius * 0.5);
+    float lo = min(tLight * (1.0 + (topBright - 1.0) * h), hi);
+    if (internalRelief > 0.5) return vec2(radius, radius - hi); // smooth both sides
+    float t = hi - openness(at) * (hi - lo);
+    float outer = radius - (reliefShare < 0.0 ? h : reliefShare) * (hi - t);
+    return vec2(outer, outer - t);
+  }
+`;
+
+// position is a unit direction; aSkin: 0 = outer skin, 1 = inner; aRim: the flat edge of an opening.
 const vertexShader = /* glsl */ `
+  attribute float aSkin, aRim;
   varying vec2 vUv;
-  varying vec3 vNormalV;
-  varying vec3 vViewPos;
+  varying vec3 vDir, vPos, vViewPos;
+  varying float vSkin, vRim;
+  ${reliefCommon}
   void main() {
-    vUv = uv;
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vUv = uv; vDir = position; vSkin = aSkin; vRim = aRim;
+    vec2 r = skinRadii(uv);
+    vPos = position * (aSkin > 0.5 ? r.y : r.x);
+    vec4 mv = modelViewMatrix * vec4(vPos, 1.0);
     vViewPos = mv.xyz;
-    vNormalV = normalize(normalMatrix * normal);
     gl_Position = projectionMatrix * mv;
   }
 `;
 
 const fragmentShader = /* glsl */ `
-  uniform sampler2D map;
-  uniform float tMin, tMax, gamma, mu, exposure;
-  uniform float collarTop, collarBottom, thetaStart, thetaRange;
+  uniform float mu, exposure;
   uniform vec3 lightColor;
-  uniform float lightOn;
+  uniform mat3 normalMatrix;
   varying vec2 vUv;
-  varying vec3 vNormalV;
-  varying vec3 vViewPos;
+  varying vec3 vDir, vPos, vViewPos;
+  varying float vSkin, vRim;
+  ${reliefCommon}
+
+  // Normal of the inner skin from its slope around this point (pointing away from the centre).
+  vec3 innerNormal(vec3 dir, float theta) {
+    const vec2 e = vec2(1.0 / 1024.0, 1.0 / 512.0);
+    float s = max(sin(theta), 0.02);
+    float du = (skinRadii(vUv + vec2(e.x, 0.0)).y - skinRadii(vUv - vec2(e.x, 0.0)).y) / (2.0 * e.x * 6.2831853);
+    float dt = (skinRadii(vUv + vec2(0.0, e.y)).y - skinRadii(vUv - vec2(0.0, e.y)).y) / (2.0 * e.y * thetaRange);
+    vec3 east = normalize(vec3(dir.z, 0.0, -dir.x) + vec3(1e-6, 0.0, 0.0));
+    vec3 south = cross(east, dir);
+    return normalize(dir - (east * du / s + south * dt) / length(vPos));
+  }
 
   void main() {
-    vec3 src = texture2D(map, vUv).rgb;
-    float lum = dot(src, vec3(0.2126, 0.7152, 0.0722));
-    float theta = thetaStart + vUv.y * thetaRange;
-    float t = tMax - pow(clamp(lum, 0.0, 1.0), gamma) * (tMax - tMin);
-    if (theta <= collarTop || theta >= collarBottom) t = tMax;
-
-    vec3 n = normalize(vNormalV);
+    vec3 dir = normalize(vDir);
     vec3 v = normalize(-vViewPos);
-    float facing = dot(n, v);
+    float theta = thetaStart + vUv.y * thetaRange;
     vec3 col;
-    if (lightOn > 0.5) {
-      // Light from a source near the centre crosses the shell roughly along the normal,
-      // but we see it through a slanted path near the silhouette.
-      float cosA = max(abs(facing), 0.3);
-      float path = t / cosA;
-      float trans = exp(-mu * (path - tMin));
-      // Inside-facing surfaces (seen through an opening) glow brightly.
-      if (!gl_FrontFacing) trans = 1.4;
-      col = lightColor * trans * exposure;
-      col = vec3(1.0) - exp(-col * 1.6); // soft tone map
+    if (vRim > 0.5) {
+      col = lightColor * exp(-mu * (tMax - tMin)) * exposure;
+    } else if (vSkin > 0.5) {
+      // The inside, seen through an opening, faces the light and glows brightly.
+      col = lightColor * 1.4 * (0.5 + 0.5 * dot(innerNormal(dir, theta), dir)) * exposure;
     } else {
-      vec3 l = normalize(vec3(0.4, 0.8, 0.6));
-      float diff = max(dot(gl_FrontFacing ? n : -n, l), 0.0);
-      float shade = 0.35 + 0.65 * diff;
-      // Unlit lithophanes show only a faint hint of the image.
-      float hint = 1.0 - 0.06 * (t - tMin) / max(tMax - tMin, 0.001);
-      col = vec3(0.93, 0.92, 0.88) * shade * hint;
+      // The glow uses the thickness without height compensation: that only evens out how the top and
+      // bottom of a print look, so this is what the print should look like lit. Light from near the
+      // centre crosses the shell along the radius, but is seen through a slanted path near the edge.
+      float t = isCollar(theta) ? tMax : tMax - openness(vUv) * (tMax - tLight);
+      float cosA = max(abs(dot(normalize(normalMatrix * dir), v)), 0.3);
+      col = lightColor * exp(-mu * (t / cosA - tMin)) * exposure;
     }
+    col = vec3(1.0) - exp(-col * 1.6); // soft tone map
     gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
   }
 `;
@@ -123,34 +158,26 @@ export class SpherePreview {
 
     this.uniforms = {
       map: { value: this.texture },
-      tMin: { value: 0.8 }, tMax: { value: 3 }, gamma: { value: 1 },
-      mu: { value: 1.4 }, exposure: { value: 1.2 },
+      tMin: { value: 0.5 }, tMax: { value: 4 }, gamma: { value: 1 }, lumLo: { value: 0 }, lumHi: { value: 1 },
+      mu: { value: 1 }, exposure: { value: 1 }, // fixed preview material opacity and brightness
       collarTop: { value: -1 }, collarBottom: { value: 10 }, thetaStart: { value: 0 }, thetaRange: { value: Math.PI },
       lightColor: { value: new THREE.Color(1.0, 0.85, 0.65) },
       lightOn: { value: 1 },
+      radius: { value: 40 }, topBright: { value: 1 }, bottomDark: { value: 1 },
+      tLight: { value: 0.5 }, internalRelief: { value: 0 },
+      reliefShare: { value: -1 }, neckDown: { value: 1 },
     };
     this.material = new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
+    this.mesh.frustumCulled = false; // the shader places the vertices
     this.scene.add(this.mesh);
 
-    // The real printable model (shell + any extra parts), for Model / Cut-away views and the
-    // String Light cap in the backlit view.
+    // The String Light's cap, neck and hook ring above the lithophane, from the real printable model.
     this.renderer.localClippingEnabled = true;
-    this.clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
-    this.shellMat = new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.55, metalness: 0, side: THREE.FrontSide });
-    this.partMat = new THREE.MeshStandardMaterial({ color: 0x4fb37a, roughness: 0.5, metalness: 0, side: THREE.FrontSide });
-    this.cutMat = new THREE.MeshBasicMaterial({ color: 0xd9534f, side: THREE.BackSide });
+    this.capPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this.modelGeo = new THREE.BufferGeometry();
-    this.modelMesh = new THREE.Mesh(this.modelGeo, [this.shellMat, this.partMat]);
-    this.modelBack = new THREE.Mesh(this.modelGeo, this.cutMat); // back faces fill the cut in section view
-    this.scene.add(this.modelMesh, this.modelBack);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-    sun.position.set(80, 140, 160);
-    this.scene.add(sun);
-    this.viewMode = 'backlit';
     this.model = 'tealight';
     const solid = (tint) => new THREE.ShaderMaterial({
       vertexShader: solidVertex, fragmentShader: solidFragment, clipping: true,
@@ -162,6 +189,9 @@ export class SpherePreview {
     });
     this.shellGlowMat = solid(0xffffff);
     this.partGlowMat = solid(0xc9f0d6);
+    for (const m of [this.shellGlowMat, this.partGlowMat]) m.clippingPlanes = [this.capPlane];
+    this.modelMesh = new THREE.Mesh(this.modelGeo, [this.shellGlowMat, this.partGlowMat, this.partGlowMat]);
+    this.scene.add(this.modelMesh);
 
     // Soft glow behind the sphere to sell the "lamp" look.
     const glowTex = this._makeGlowTexture();
@@ -212,31 +242,41 @@ export class SpherePreview {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Build the preview shell surface (outer skin only, open at the openings). */
+  /** Grid for both skins of the shell and the flat rims of its openings; the shader adds the relief. */
   _buildGeometry(g) {
-    const N = 192, M = 96;
-    const pos = [], nor = [], uv = [], idx = [];
-    for (let i = 0; i <= M; i++) {
-      const theta = g.theta0 + ((g.theta1 - g.theta0) * i) / M;
-      for (let j = 0; j <= N; j++) {
-        const u = j / N;
-        const p = spherePoint(u, theta, g.R);
-        pos.push(...p);
-        nor.push(p[0] / g.R, p[1] / g.R, p[2] / g.R);
-        uv.push(u, vOfTheta(g, theta));
+    const pos = [], uv = [], skin = [], rim = [], idx = [];
+    const vert = (u, theta, s, r) => {
+      pos.push(...spherePoint(u, theta, 1));
+      uv.push(u, vOfTheta(g, theta)); skin.push(s); rim.push(r);
+    };
+    const strip = (base, N, rows) => {
+      for (let i = 0; i < rows; i++) {
+        for (let j = 0; j < N; j++) {
+          const a = base + i * (N + 1) + j, b = a + N + 1;
+          idx.push(a, b, a + 1, a + 1, b, b + 1);
+        }
       }
-    }
-    const row = N + 1;
-    for (let i = 0; i < M; i++) {
-      for (let j = 0; j < N; j++) {
-        const a = i * row + j, b = a + row;
-        idx.push(a, b, a + 1, a + 1, b, b + 1);
-      }
-    }
+    };
+    const grid = (N, M, t0, t1, s) => {
+      const base = skin.length;
+      for (let i = 0; i <= M; i++) for (let j = 0; j <= N; j++) vert(j / N, t0 + ((t1 - t0) * i) / M, s, 0);
+      strip(base, N, M);
+    };
+    grid(768, 384, g.theta0, g.theta1, 0); // about 0.33 mm on an 80 mm sphere
+    grid(256, 128, g.theta0Inner, g.theta1Inner, 1); // only glimpsed through an opening
+    const edge = (outer, inner) => {
+      const base = skin.length, N = 256;
+      for (let j = 0; j <= N; j++) vert(j / N, outer, 0, 1);
+      for (let j = 0; j <= N; j++) vert(j / N, inner, 1, 1);
+      strip(base, N, 1);
+    };
+    if (g.theta0 > 0 && !g.topProfile) edge(g.theta0, g.theta0Inner); // the String Light's cap closes its own
+    if (g.theta1 < Math.PI) edge(g.theta1, g.theta1Inner);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute('aSkin', new THREE.Float32BufferAttribute(skin, 1));
+    geo.setAttribute('aRim', new THREE.Float32BufferAttribute(rim, 1));
     geo.setIndex(idx);
     return geo;
   }
@@ -244,7 +284,7 @@ export class SpherePreview {
   setParams(p) {
     const g = deriveGeometry(p);
     this._R = g.R;
-    const key = [g.R, g.theta0, g.theta1].join(',');
+    const key = [g.R, g.theta0, g.theta1, g.theta0Inner, g.theta1Inner, !!g.topProfile].join(',');
     if (key !== this._geomKey) {
       this._geomKey = key;
       this.mesh.geometry.dispose();
@@ -261,8 +301,10 @@ export class SpherePreview {
     u.tMin.value = g.tMin; u.tMax.value = g.tMax; u.gamma.value = g.gamma;
     u.collarTop.value = g.collarTop; u.collarBottom.value = g.collarBottom;
     u.thetaStart.value = g.vTheta0; u.thetaRange.value = g.vTheta1 - g.vTheta0;
-    u.mu.value = p.attenuation;
-    u.exposure.value = p.exposure;
+    u.radius.value = g.R; u.topBright.value = g.topBright; u.bottomDark.value = g.bottomDark;
+    u.tLight.value = g.tLight; u.internalRelief.value = g.reliefSide === 'internal' ? 1 : 0;
+    u.reliefShare.value = RELIEF_SHARE[g.reliefSide]; u.neckDown.value = g.model === 'stringlight' ? 1 : 0;
+    u.lumLo.value = g.lumLo; u.lumHi.value = g.lumHi;
     u.lightOn.value = p.lightOn ? 1 : 0;
     u.lightColor.value.set(p.lightColor);
     this._lightOn = !!p.lightOn;
@@ -285,13 +327,18 @@ export class SpherePreview {
     this.controls.update();
   }
 
-  /** Replace the printable-model geometry. `partStart` = first index of the extra parts (hook ring). */
-  setModelMesh(mesh, partStart) {
+  /**
+   * Replace the printable-model geometry (also drawn by the Export dialog's cut-aways). Groups:
+   * 0 = shell, 1 = hook ring, 2 = hooks; the backlit view draws both parts with one material.
+   */
+  setModelMesh(mesh) {
+    const partStart = mesh.shellIndexCount, hookStart = mesh.hookIndexStart ?? mesh.indices.length;
     let geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
     geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
     geo.addGroup(0, partStart, 0);
-    geo.addGroup(partStart, mesh.indices.length - partStart, 1);
+    geo.addGroup(partStart, hookStart - partStart, 1);
+    if (hookStart < mesh.indices.length) geo.addGroup(hookStart, mesh.indices.length - hookStart, 2);
     // Smooth shading only across gentle curves: flat faces and sharp edges stay crisp,
     // so a flat face never looks rounded.
     const shaded = toCreasedNormals(geo, (25 * Math.PI) / 180);
@@ -300,33 +347,15 @@ export class SpherePreview {
     geo = shaded;
     this.modelGeo = geo;
     this.modelMesh.geometry = geo;
-    this.modelBack.geometry = geo;
     this._applyView();
   }
 
-  /** 'backlit' | 'model' | 'section' */
-  setViewMode(mode) { this.viewMode = mode; this._applyView(); }
-
   _applyView() {
-    const mode = this.viewMode;
-    const backlit = mode === 'backlit';
-    this.mesh.visible = backlit;
-    this.glow.visible = backlit && this._lightOn;
-    this.scene.background.set(backlit ? 0x0b0d12 : 0x1d212b);
-    let planes = [];
-    if (mode === 'section') {
-      planes = [this.clipPlane];
-    } else if (backlit && this._capY !== undefined) {
-      // Only the solid cap/neck/hook ring above the lithophane: everything below is drawn by the shader.
-      planes = [new THREE.Plane(new THREE.Vector3(0, 1, 0), -this._capY)];
-    }
-    const showModel = !backlit || this.model === 'stringlight';
-    this.modelMesh.visible = showModel;
-    this.modelBack.visible = mode === 'section';
-    const mats = [this.shellMat, this.partMat, this.cutMat, this.shellGlowMat, this.partGlowMat];
-    for (const m of mats) { m.clippingPlanes = planes; m.needsUpdate = true; }
-    // Backlit: the solid parts glow like the lithophane would at their thickness.
-    this.modelMesh.material = backlit ? [this.shellGlowMat, this.partGlowMat] : [this.shellMat, this.partMat];
+    this.glow.visible = this._lightOn;
+    // Only the solid cap/neck/hook ring above the lithophane: everything below is drawn by the shader.
+    // They glow like the lithophane would at their thickness.
+    this.modelMesh.visible = this._capY !== undefined;
+    if (this._capY !== undefined) this.capPlane.constant = -this._capY;
   }
 
   updateTexture() { this.texture.needsUpdate = true; }

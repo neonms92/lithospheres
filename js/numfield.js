@@ -54,6 +54,29 @@ export function numField({ min, max, step = 1, value, onInput = () => {}, swatch
   // Keep the textbox focused while the slider is used, so the popup stays open.
   slider.addEventListener('pointerup', () => input.focus({ preventScroll: true }));
 
+  // Mouse wheel over the pop-up slider moves it: up increases, down decreases. One notch is a
+  // hundredth of the range (at least one step, on the step grid); a trackpad's small scrolls add up
+  // to notches. Over the textbox the wheel does nothing (the browser's own wheel-to-change on a
+  // focused number box is blocked), so scrolling past a field leaves it alone.
+  const notch = Math.max(step, Math.round((max - min) / 100 / step) * step);
+  let acc = 0;
+  const wheel = (e) => {
+    if (input.disabled) return;
+    e.preventDefault();
+    let n;
+    if (e.deltaMode !== 0 || Math.abs(e.deltaY) >= 50) { n = Math.sign(e.deltaY); acc = 0; } // a wheel notch
+    else { acc += e.deltaY; n = Math.trunc(acc / 50); acc -= n * 50; } // trackpad: add up small scrolls
+    if (!n) return;
+    const cur = parseFloat(input.value);
+    const base = Number.isFinite(cur) ? cur : +slider.value;
+    const v = clamp(Math.round((base - n * notch - min) / step) * step + min);
+    if (v === base) return;
+    slider.value = v;
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  slider.addEventListener('wheel', wheel, { passive: false });
+  input.addEventListener('wheel', (e) => { if (document.activeElement === input) e.preventDefault(); }, { passive: false });
+
   return {
     el, input, slider,
     set(v) {

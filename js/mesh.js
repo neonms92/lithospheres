@@ -106,6 +106,10 @@ export function deriveGeometry(p) {
   const tMax = Math.min(Math.max(p.tMax, 0.1), R * 0.5);
   const tMin = Math.min(Math.max(p.tMin, 0.05), tMax);
   const Ri = R - tMax;
+  // Internal relief: two smooth walls of min thickness with the relief sealed between them, so the
+  // brightest the model can be is both walls together.
+  const internal = p.reliefSide === 'internal';
+  const shell = internal ? Math.min(tMin, tMax / 2) : 0;
 
   let top, bottom, neck = null;
   if (model === 'stringlight') {
@@ -123,7 +127,8 @@ export function deriveGeometry(p) {
   // (only the edge row itself is held at full thickness to meet the cap).
   const collarAng = model === 'stringlight' ? 0 : Math.max(0, p.collar || 0) / R;
   return {
-    model, R, Ri, tMin, tMax, neck,
+    model, R, Ri, tMin, tMax, neck, shell,
+    tLight: internal ? 2 * shell : tMin, // wall thickness of white, before height compensation
     theta0, theta1,
     // The design canvas always spans the whole sphere, pole to pole, for every preset, so a design
     // sits in the same place (and its round-on-sphere stretch is right) whichever model prints it.
@@ -137,8 +142,43 @@ export function deriveGeometry(p) {
     collarTop: theta0 > 0 ? theta0 + collarAng : -1,
     collarBottom: theta1 < Math.PI ? theta1 - collarAng : 10,
     gamma: p.gamma > 0 ? p.gamma : 1,
-    reliefSide: ['outside', 'shared', 'dynamic'].includes(p.reliefSide) ? p.reliefSide : 'inside',
+    // Height compensation (see rangeAt): 1 = off.
+    topBright: p.topBright > 0 ? p.topBright : 1,
+    bottomDark: p.bottomDark > 0 ? p.bottomDark : 1,
+    reliefSide: ['outside', 'shared', 'dynamic', 'internal'].includes(p.reliefSide) ? p.reliefSide : 'inside',
+    // Auto contrast (see contrastLevels): brightness lumLo..lumHi is stretched to 0..1.
+    ...(p.autoContrast === 'on' && p.levels ? { lumLo: p.levels.lo, lumHi: p.levels.hi } : { lumLo: 0, lumHi: 1 }),
   };
+}
+
+/** Rec. 709 luminance of an RGBA pixel, 0..1: the brightness every lithophane thickness comes from. */
+const lumAt = (rgba, j) => (0.2126 * rgba[j] + 0.7152 * rgba[j + 1] + 0.0722 * rgba[j + 2]) / 255;
+
+/**
+ * Auto contrast levels: the brightness below which `clip` of the printed area is darker (lo) and
+ * above which `clip` is brighter (hi). Only rows the model prints as lithophane count (not openings,
+ * the String Light cap or solid collars), each weighted by its area on the sphere (sin θ), so the
+ * stretched-out rows near the poles don't outvote the equator. A nearly flat image gets 0..1.
+ */
+export function contrastLevels(rgba, w, h, g, clip = 0.005) {
+  const BINS = 1024;
+  const hist = new Float64Array(BINS);
+  const from = Math.max(g.theta0, g.collarTop), to = Math.min(g.theta1, g.collarBottom);
+  let total = 0;
+  for (let y = 0; y < h; y++) {
+    const theta = g.vTheta0 + ((y + 0.5) / h) * (g.vTheta1 - g.vTheta0);
+    if (theta <= from || theta >= to) continue;
+    const wt = Math.sin(theta);
+    for (let x = 0, j = y * w * 4; x < w; x++, j += 4) hist[Math.min(BINS - 1, Math.floor(lumAt(rgba, j) * BINS))] += wt;
+    total += wt * w;
+  }
+  if (!total) return { lo: 0, hi: 1 };
+  const c = Math.min(Math.max(clip, 0), 0.25) * total;
+  let lo = 0, hi = BINS - 1;
+  for (let acc = 0; lo < BINS - 1 && (acc += hist[lo]) <= c; ) lo++;
+  for (let acc = 0; hi > 0 && (acc += hist[hi]) <= c; ) hi--;
+  const L = lo / BINS, H = (hi + 1) / BINS;
+  return H - L < 0.05 ? { lo: 0, hi: 1 } : { lo: L, hi: H };
 }
 
 /**
@@ -146,17 +186,39 @@ export function deriveGeometry(p) {
  * 1 = all outside, 0.5 = shared. "Dynamic" follows the height in the print orientation: inside at
  * the bottom (where outward bumps would start in mid-air), shared at the equator, outside at the
  * top. The String Light prints neck-down (upside down), the Tealight sits on its bottom rim.
+ * "Internal" splits its filling between the two walls by the same rule, so the filling always
+ * builds up from the wall below it.
  */
 export function outerShare(g, theta) {
   switch (g.reliefSide) {
     case 'outside': return 1;
     case 'shared': return 0.5;
-    case 'dynamic': {
-      const c = Math.cos(theta);
-      return g.model === 'stringlight' ? (1 - c) / 2 : (1 + c) / 2;
-    }
+    case 'dynamic': case 'internal': return printHeight(g, theta);
     default: return 0;
   }
+}
+
+/**
+ * Height in the print orientation at polar angle theta, from 0 (on the bed) to 1 (the top), as
+ * (1 ± cos θ) / 2: the String Light prints neck-down (upside down), the Tealight sits on its rim.
+ */
+export function printHeight(g, theta) {
+  const c = Math.cos(theta);
+  return g.model === 'stringlight' ? (1 - c) / 2 : (1 + c) / 2;
+}
+
+/**
+ * Min and max wall thickness at polar angle theta, after height compensation. Printed and lit, the
+ * top of a sphere shows more contrast per mm than the bottom: its thin walls glow brighter and its
+ * thick walls block more light. To keep the same range everywhere, the min (white) is scaled up
+ * towards the top by topBright and the max (black) is scaled up towards the bottom by bottomDark,
+ * both blending with the print height. At the bottom the min is as set, at the top the max is.
+ */
+export function rangeAt(g, theta) {
+  const h = printHeight(g, theta);
+  const tMax = Math.min(g.tMax * (1 + ((g.bottomDark ?? 1) - 1) * (1 - h)), g.R * 0.5);
+  const tMin = Math.min(g.tLight * (1 + ((g.topBright ?? 1) - 1) * h), tMax);
+  return { tMin, tMax };
 }
 
 /** Design-canvas v (0 = top edge = north pole, 1 = bottom edge = south pole) for a polar angle. */
@@ -172,7 +234,7 @@ export function vOfTheta(g, theta) {
 export function makeBrightnessSampler(rgba, w, h) {
   const lum = new Float32Array(w * h);
   for (let i = 0, j = 0; i < lum.length; i++, j += 4) {
-    lum[i] = (0.2126 * rgba[j] + 0.7152 * rgba[j + 1] + 0.0722 * rgba[j + 2]) / 255;
+    lum[i] = lumAt(rgba, j);
   }
   return (u, v) => {
     let x = u * w - 0.5;
@@ -190,8 +252,10 @@ export function makeBrightnessSampler(rgba, w, h) {
 /** Thickness (mm) at a point, from brightness: bright = thin, dark = thick. */
 export function thicknessAt(g, brightness, theta) {
   if (theta <= g.collarTop || theta >= g.collarBottom) return g.tMax;
-  const b = Math.pow(Math.min(Math.max(brightness, 0), 1), g.gamma);
-  return g.tMax - b * (g.tMax - g.tMin);
+  const s = (brightness - (g.lumLo ?? 0)) / ((g.lumHi ?? 1) - (g.lumLo ?? 0));
+  const b = Math.pow(Math.min(Math.max(s, 0), 1), g.gamma);
+  const r = rangeAt(g, theta);
+  return r.tMax - b * (r.tMax - r.tMin);
 }
 
 /** Small indexed-mesh builder that drops degenerate triangles. */
@@ -202,7 +266,7 @@ class MeshBuilder {
 }
 
 /** The lithophane shell (sphere + openings, and the cap/neck for the String Light). */
-function buildShell(mb, g, params, sample) {
+function buildShell(mb, g, params, sample, thickness) {
   const res = Math.max(0.1, params.resolution || 0.5);
   const N = Math.max(48, Math.round((2 * Math.PI * g.R) / res));
   const M = Math.max(12, Math.round(((g.theta1 - g.theta0) * g.R) / res));
@@ -211,11 +275,21 @@ function buildShell(mb, g, params, sample) {
   const isPole = (theta) => theta < 1e-9 || theta > Math.PI - 1e-9;
   // The relief (tMax - t) is pressed in from the outer skin by (1 - s) and from the inner skin by s,
   // where s is the outside share; the wall is always t thick. Pure inside/outside keeps one skin smooth.
+  // tMax is the local max (height compensation), except in collars, which keep the plain max so
+  // their edges meet the flat openings and the String Light cap exactly.
   const share = (theta) => outerShare(g, theta);
-  const outerAt = (u, v, theta) => g.R - share(theta) * (g.tMax - thicknessAt(g, sample(u, v), theta));
+  const isCollar = (theta) => theta <= g.collarTop || theta >= g.collarBottom;
+  const refMax = (theta) => (isCollar(theta) ? g.tMax : rangeAt(g, theta).tMax);
+  // A test model gives the thickness in mm directly; collars stay full thickness either way.
+  const tAt = thickness
+    ? (u, v, theta) => (isCollar(theta) ? g.tMax : thickness(u, theta))
+    : (u, v, theta) => thicknessAt(g, sample(u, v), theta);
+  const internal = g.reliefSide === 'internal';
+  const outerAt = (u, v, theta) => internal ? g.R : g.R - share(theta) * (refMax(theta) - tAt(u, v, theta));
   const innerAt = (u, v, theta) => {
-    const t = thicknessAt(g, sample(u, v), theta);
-    return g.R - t + share(theta) * (t - g.tMax);
+    if (internal) return g.R - refMax(theta);
+    const t = tAt(u, v, theta);
+    return g.R - t + share(theta) * (t - refMax(theta));
   };
 
   // A row is an array of N vertex indices (a pole row repeats one vertex N times).
@@ -253,7 +327,7 @@ function buildShell(mb, g, params, sample) {
   };
 
   // The outer and inner skins may span slightly different angles (flat openings).
-  const smoothOuter = g.reliefSide === 'inside', smoothInner = g.reliefSide === 'outside';
+  const smoothOuter = internal || g.reliefSide === 'inside', smoothInner = g.reliefSide === 'outside';
   const outerRows = rowsFor(g.theta0, g.theta1, outerAt, smoothOuter ? smoothStep : 1);
   const innerRows = rowsFor(g.theta0Inner, g.theta1Inner, innerAt, smoothInner ? smoothStep : 1);
 
@@ -290,6 +364,34 @@ function buildShell(mb, g, params, sample) {
       mb.tri(A[j1], B[j], B[j1]);
     }
   }
+  if (internal) {
+    // The sealed gap between the two walls: as wide as the picture is bright, and closed off before
+    // the collars and the cap, past the row where the inner wall steps from the collar's thickness
+    // to the local one, leaving a solid band two walls wide to carry the inner wall. It never quite closes, so it stays one clean surface; a gap this
+    // narrow disappears in the slicer. Built like a solid, then turned inside out.
+    const minGap = 0.01, margin = (g.theta1 - g.theta0) / M + (2 * g.shell) / g.R;
+    const gapAt = (u, v, theta) => Math.max(refMax(theta) - Math.max(tAt(u, v, theta), 2 * g.shell), minGap);
+    const gapOuter = (u, v, theta) => {
+      const filling = Math.max(refMax(theta) - 2 * g.shell - gapAt(u, v, theta), 0);
+      return g.R - g.shell - (1 - share(theta)) * filling;
+    };
+    const t0 = isPole(g.theta0) ? g.theta0 : Math.max(g.collarTop, g.theta0, g.theta0Inner) + margin;
+    const t1 = isPole(g.theta1) ? g.theta1 : Math.min(g.collarBottom, g.theta1, g.theta1Inner) - margin;
+    const from = mb.idx.length;
+    const gapO = rowsFor(t0, t1, gapOuter, 1);
+    const gapI = rowsFor(t0, t1, (u, v, theta) => gapOuter(u, v, theta) - gapAt(u, v, theta), 1);
+    stitch(gapO, true);
+    stitch(gapI, false);
+    for (const [pole, A, B] of [[isPole(t0), gapO[0], gapI[0]], [isPole(t1), gapI[gapI.length - 1], gapO[gapO.length - 1]]]) {
+      if (pole) continue;
+      for (let j = 0; j < N; j++) {
+        const j1 = (j + 1) % N;
+        mb.tri(A[j], A[j1], B[j]);
+        mb.tri(B[j], A[j1], B[j1]);
+      }
+    }
+    for (let i = from; i < mb.idx.length; i += 3) [mb.idx[i + 1], mb.idx[i + 2]] = [mb.idx[i + 2], mb.idx[i + 1]];
+  }
   return { columns: N, rows: M };
 }
 
@@ -299,7 +401,8 @@ function buildShell(mb, g, params, sample) {
  * y = -ra, z = r, sunk into the ring at the hole's edge; hook B is hook A turned 180° about the
  * ring's axis, so the two nest like a yin-yang. The hinge follows the user's hinge.scad: a knuckle
  * on the hook with a conical pocket at each end, turning on 45° cone pins that stick out of two
- * ring-side knuckles, with nothing crossing the opening. Each hook is a radial arm off its knuckle
+ * ring-side knuckles, with nothing crossing the opening. A thin shaft joins the two pins through a
+ * bore in the hook knuckle. Each hook is a radial arm off its knuckle
  * that turns into a spiral band curling around the hole's centre; swung 90° out of the neck it
  * stands up as a "?" whose mouth opens sideways, along the ring's face.
  */
@@ -308,6 +411,11 @@ export function cupHookLayout(rIn, H, g) {
   const coneH = r;                      // cone pins: 45°, so they print with the axis lying down
   const ct = g * Math.SQRT2;            // axial gap at the cones (g measured square to them)
   const Lm = 2 * coneH + 2;             // hook knuckle length (= arm width along the axis)
+  // A shaft joins the two cone pins through a bore in the hook knuckle, so the pins aren't two
+  // loose tips: about 1.2 mm across, at least 2 lines wide over 2 layers on a 0.4 mm nozzle at
+  // 0.2 mm layers, leaving the knuckle's wall around the bore as thick as the ring depth allows.
+  const rs = Math.min(0.6, Math.max(0.5, r - g - 0.9));
+  const rb = rs + g;                    // bore in the hook knuckle around the shaft
   const e = r;                          // ring-side knuckles beyond the cone pins
   const ra = rIn + r / 2;               // hinge axis distance from the centre (half sunk into the ring)
   const W = Lm / 2 + g;                 // notch in the ring around the hook knuckle: half-width…
@@ -336,7 +444,7 @@ export function cupHookLayout(rIn, H, g) {
   // The ring's flat must reach past the notch and the ring-side knuckles.
   const rNeed = Math.max(Math.hypot(W, ra + back), Math.hypot(Lm / 2 + ct + e, ra + r)) + 1.2;
   const fits = rhoTop - bw / 2 >= 1.25;  // room for the wire inside the curl (2.5 mm across)
-  return { r, coneH, ct, Lm, e, ra, W, back, bw, cg, rho1, theta, rhoTip, rhoTop, rhoAt, rNeed, fits, g, H };
+  return { r, coneH, ct, Lm, rs, rb, e, ra, W, back, bw, cg, rho1, theta, rhoTip, rhoTop, rhoAt, rNeed, fits, g, H };
 }
 
 /** Closed solids in the print frame (x, y on the bed, z up), mapped into the model by `P`. */
@@ -381,16 +489,18 @@ function solids(mb, P) {
     },
     /**
      * Solid of revolution about a line along x through (y, z). profile: [x, radius] points going
-     * round the half-section with the solid on the right (clockwise, radius up); the first and last
-     * points lie on the axis (radius 0).
+     * round the half-section with the solid on the right (clockwise, radius up); either the first
+     * and last points lie on the axis (radius 0), or none does and the profile closes on itself
+     * (a ring-shaped solid, like a tube).
      */
     latheX(profile, y, z, n = 32) {
       const rings = profile.map(([x, r]) => (r <= 0 ? P(x, y, z) : Array.from({ length: n }, (_, j) => {
         const a = (2 * Math.PI * j) / n;
         return P(x, y + r * Math.cos(a), z + r * Math.sin(a));
       })));
-      for (let k = 0; k + 1 < rings.length; k++) {
-        const A = rings[k], B = rings[k + 1];
+      const closed = profile.every(([, r]) => r > 0);
+      for (let k = 0; k + 1 < rings.length + (closed ? 1 : 0); k++) {
+        const A = rings[k], B = rings[(k + 1) % rings.length];
         for (let j = 0; j < n; j++) {
           const j1 = (j + 1) % n;
           if (!Array.isArray(A)) mb.tri(A, B[j1], B[j]);
@@ -548,21 +658,28 @@ function buildHookRing(mb, n, res) {
   for (let k = 0; k < K; k++) { const a = -Math.PI + (2 * Math.PI * k) / K; outer.push([n.rA * Math.cos(a), n.rA * Math.sin(a)]); }
   S.annulusPrism(outer, inner.map((q) => q.p), 0, n.H);
 
-  // The hooks: hook A, then hook B turned 180° about the ring's axis.
+  // The hooks: hook A, then hook B turned 180° about the ring's axis. Their ring-side knuckles
+  // belong to the ring: their triangles are set aside and put before the hooks', so the mesh lists
+  // the ring, then the hooks (the Export dialog's cut-aways colour them apart).
+  const loopStart = mb.idx.length, ringSideIdx = [];
+  const ringSide = (build) => { const s = mb.idx.length; build(); ringSideIdx.push(...mb.idx.splice(s)); };
   const nT = Math.max(24, Math.round((2 * Math.PI * h.r) / (step * 0.5)));
   for (const turn of [1, -1]) {
     const F = frame(turn);
     const yA = -h.ra, zA = h.r, half = h.Lm / 2;
-    // Ring-side knuckles with their cone pins (sunk in the ring, which they overlap).
-    F.latheX([[-half - h.ct - h.e, 0], [-half - h.ct - h.e, h.r], [-half - h.ct, h.r], [-half + h.coneH - h.ct, 0]], yA, zA, nT);
-    F.latheX([[half - h.coneH + h.ct, 0], [half + h.ct, h.r], [half + h.ct + h.e, h.r], [half + h.ct + h.e, 0]], yA, zA, nT);
-    // Hook knuckle, with a conical pocket at each end for the pins.
-    F.latheX([[-half + h.coneH, 0], [-half, h.r], [half, h.r], [half - h.coneH, 0]], yA, zA, nT);
+    // Ring-side knuckles (sunk in the ring, which they overlap) with their cone pins, joined by a
+    // shaft through the hook knuckle: one solid.
+    const xs = half + h.ct - (h.r - h.rs);  // where each pin narrows to the shaft
+    ringSide(() => F.latheX([[-half - h.ct - h.e, 0], [-half - h.ct - h.e, h.r], [-half - h.ct, h.r], [-xs, h.rs],
+      [xs, h.rs], [half + h.ct, h.r], [half + h.ct + h.e, h.r], [half + h.ct + h.e, 0]], yA, zA, nT));
+    // Hook knuckle: a conical pocket at each end for the pins, and a bore between them for the shaft.
+    const inner0 = half - h.coneH, xb = inner0 + h.rb;
+    F.latheX([[-xb, h.rb], [-half, h.r], [half, h.r], [xb, h.rb]], yA, zA, nT);
     // Arm from the knuckle into the hole. It sinks into the knuckle only where the knuckle is
-    // solid, keeping g clear of the cone pins at the pockets' mouths; the side away from the curl is
-    // cut on a diagonal from the knuckle to the band, to keep the hook's mouth wide.
-    const inner0 = half - h.coneH, yArm = -h.rhoAt(0) + h.bw / 2;
-    F.polyPrism([[-half, yA + h.r + h.g], [-inner0, yA + h.g], [inner0, yA + h.g], [half, yA + h.r + h.g], [half, yArm], [0, yArm]], 0, h.H);
+    // solid, keeping g clear of the pins and the shaft; the side away from the curl is cut on a
+    // diagonal from the knuckle to the band, to keep the hook's mouth wide.
+    const yArm = -h.rhoAt(0) + h.bw / 2;
+    F.polyPrism([[-half, yA + h.r + h.g], [-xb, yA + h.rb + h.g], [xb, yA + h.rb + h.g], [half, yA + h.r + h.g], [half, yArm], [0, yArm]], 0, h.H);
     // …turning into a band that curls around the hole's centre, with a round tip.
     const N = Math.max(64, Math.round((h.theta * h.rho1) / (step * 0.5)));
     const at = (sA) => { const a = -Math.PI / 2 + sA, rho = h.rhoAt(sA); return [rho * Math.cos(a), rho * Math.sin(a)]; };
@@ -587,24 +704,32 @@ function buildHookRing(mb, n, res) {
     tip.push([cEnd[0] - w * nO[0] - back * tEnd[0], cEnd[1] - w * nO[1] - back * tEnd[1]]);
     F.polyPrism(tip, 0, h.H);
   }
+  const hookIdx = mb.idx.splice(loopStart);
+  for (const i of ringSideIdx) mb.idx.push(i);
+  const hookStart = mb.idx.length;
+  for (const i of hookIdx) mb.idx.push(i);
+  return hookStart; // first index of the hooks (the ring comes before them)
 }
 
 /**
  * Build the complete printable model as one indexed mesh (may contain several shells).
  * @param params  user parameters
  * @param sample  brightness sampler f(u, v)
- * @param opts    { forPrint: flip into print orientation (String Light prints neck-down) }
+ * @param opts    { forPrint: flip into print orientation (String Light prints neck-down, wrap seam at the back),
+ *                  thickness: optional (u, theta) -> wall thickness in mm, used instead of `sample` (test models) }
  */
 export function buildModelMesh(params, sample, opts = {}) {
   const g = deriveGeometry(params);
   const mb = new MeshBuilder();
-  const info = buildShell(mb, g, params, sample);
+  const info = buildShell(mb, g, params, sample, opts.thickness);
   const shellIndexCount = mb.idx.length;
-  if (g.model === 'stringlight') buildHookRing(mb, g.neck, Math.max(0.1, params.resolution || 0.5));
+  const hookIndexStart = g.model === 'stringlight' ? buildHookRing(mb, g.neck, Math.max(0.1, params.resolution || 0.5)) : mb.idx.length;
   const positions = new Float32Array(mb.pos);
   if (opts.forPrint && g.model === 'stringlight') {
-    // Rotate 180° about X: neck down on the bed.
-    for (let i = 0; i < positions.length; i += 3) { positions[i + 1] = -positions[i + 1]; positions[i + 2] = -positions[i + 2]; }
+    // Rotate 180° about Z (the front–back axis): neck down on the bed, and the design's wrap
+    // seam stays at the back (−Z here, +Y in the STL), where slicers put a "back" seam.
+    // Turning about X instead would swing the seam round to the front.
+    for (let i = 0; i < positions.length; i += 3) { positions[i] = -positions[i]; positions[i + 1] = -positions[i + 1]; }
   }
   return {
     positions,
@@ -612,6 +737,7 @@ export function buildModelMesh(params, sample, opts = {}) {
     triangleCount: mb.idx.length / 3,
     ...info,
     shellIndexCount,
+    hookIndexStart,
     geometry: g,
   };
 }

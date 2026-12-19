@@ -90,8 +90,6 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
 .preview-pane .pane-head { flex-direction: column; align-items: stretch; }
 .preview-pane .pane-head > .row { align-items: center; }
 .view-row select { flex: 1 1 140px; width: auto; min-width: 0; }
-.size-row label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; flex: 0 0 auto; color: var(--muted); }
-.size-row label.inline input { width: 72px; padding: 4px 6px; }
 
 /* Export dialog */
 .export-dialog {
@@ -102,7 +100,17 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
 .export-dialog > h2 { display: flex; align-items: center; margin-bottom: 4px; }
 .export-dialog h3 { margin: 14px 0 4px; }
 .export-dialog .reset-model { margin-right: auto; }
-#stlStatus:empty { display: none; }
+/* String Light cut-aways (ring capture, hook hinge), side by side on every screen. */
+.cutaways { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 4px; }
+.cutaways[hidden] { display: none; }
+.cutaways figure { margin: 0; min-width: 0; }
+.cutaway-view { aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: #1d212b; }
+.cutaway-view canvas { display: block; width: 100%; height: 100%; }
+.cutaways figcaption { margin-top: 4px; font-size: 12px; color: var(--muted); text-align: center; }
+#pRelief { width: auto; max-width: 100%; align-self: flex-start; }
+#stlStatus:empty, #thicknessWarn:empty { display: none; }
+#thicknessWarn { margin: 0; color: var(--warn, #f0b35a); }
+.save-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
 
 /* Messages (pasted images, export results, errors) */
 .toast {
@@ -355,3 +363,14 @@ legend { color: var(--muted); font-size: 12px; }
   #fontList { height: 34dvh; }
 }
 #fdStatus:empty, #fontStatus:empty { display: none; }
+
+/* Levels panel in the image dialog: while it's open, the rest of the side panel (and footer) hides. */
+.levels-btn { align-self: flex-start; margin-top: 6px; }
+.levels-panel { display: flex; flex-direction: column; gap: 6px; }
+.levels-panel h3 { margin: 0; }
+.levels-panel canvas { width: 280px; max-width: 100%; height: 168px; touch-action: none; border-radius: 6px; cursor: ew-resize; }
+.levels-readout { margin: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.levels-panel .hint { margin: 0; }
+#cutter.levels-mode .cut-side > :not(#levelsPanel) { display: none !important; }
+#cutter.levels-mode .cut-stage canvas { cursor: default; }
+.feather-row { display: flex; align-items: center; gap: 6px; }

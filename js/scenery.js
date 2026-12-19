@@ -242,20 +242,38 @@ function pine(ctx, h) {
 
 /**
  * Evenly spread positions with a little randomness (jittered grid), so shapes neither clump
- * nor line up. Returns [{x, y}] within x in [0, W), y in [y0, y1].
+ * nor line up. The canvas is equirectangular (y = 0 top pole, y = H bottom pole), so the grid
+ * is spread evenly over the sphere's surface, not the rectangle: rows are about as tall as the
+ * spacing, each row gets shapes in proportion to its area on the sphere (fewer near the poles),
+ * and heights within a row are drawn uniformly in cos(latitude).
+ * Returns [{x, y}] within x in [0, W), y in [y0, y1].
  */
-function scatter(r, count, W, y0, y1) {
-  const h = Math.max(1, y1 - y0);
-  const rows = Math.max(1, Math.round(Math.sqrt((count * h) / W)));
-  const cols = Math.max(1, Math.ceil(count / rows));
-  const cells = [];
-  for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) cells.push([i, j]);
-  // Drop surplus cells at random so the count is exact but the gaps aren't in one place.
-  while (cells.length > count) cells.splice(Math.floor(r() * cells.length), 1);
-  return cells.map(([i, j]) => ({
-    x: ((j + 0.15 + 0.7 * r() + (i % 2) * 0.5) / cols) * W % W,
-    y: y0 + ((i + 0.15 + 0.7 * r()) / rows) * h,
-  }));
+export function scatter(r, count, W, H, y0, y1) {
+  if (count <= 0) return [];
+  const th0 = (Math.PI * y0) / H, th1 = (Math.PI * Math.max(y1, y0 + 1)) / H; // colatitudes
+  const area = 2 * Math.PI * (Math.cos(th0) - Math.cos(th1)); // unit sphere
+  const rows = Math.max(1, Math.round((th1 - th0) / Math.sqrt(area / count)));
+  const band = [];
+  for (let i = 0; i < rows; i++) {
+    const a = th0 + ((th1 - th0) * i) / rows, b = th0 + ((th1 - th0) * (i + 1)) / rows;
+    band.push({ za: Math.cos(a), zb: Math.cos(b), share: (count * (Math.cos(a) - Math.cos(b))) / (Math.cos(th0) - Math.cos(th1)) });
+  }
+  // Whole shapes per row by largest remainder, so the total is exact.
+  for (const bd of band) bd.n = Math.floor(bd.share);
+  let left = count - band.reduce((t, bd) => t + bd.n, 0);
+  [...band].sort((p, q) => (q.share - q.n) - (p.share - p.n)).slice(0, left).forEach((bd) => bd.n++);
+  const out = [];
+  for (const { za, zb, n } of band) {
+    const off = r();
+    for (let j = 0; j < n; j++) {
+      const z = za + (zb - za) * (0.15 + 0.7 * r());
+      out.push({
+        x: (((j + off + 0.7 * (r() - 0.5)) / n) * W + W) % W,
+        y: (H * Math.acos(Math.min(1, Math.max(-1, z)))) / Math.PI,
+      });
+    }
+  }
+  return out;
 }
 
 /** Mix two #rrggbb colours (t = 0 → a, 1 → b). */
@@ -377,7 +395,7 @@ export function drawScenery(ctx, layers, W, H, stretchAt, place) {
   if (L.stars?.on) {
     const s = L.stars;
     const r = rng(s.seed);
-    for (const { x, y } of scatter(r, s.amount, W, H * 0.05, H * 0.8)) {
+    for (const { x, y } of scatter(r, s.amount, W, H, H * 0.05, H * 0.95)) {
       const rad = s.size * (0.45 + 0.55 * Math.pow(r(), 1.6));
       place(x, y, rad, 0, (c) => { c.fillStyle = s.color; starburst(c, rad); });
     }
@@ -386,7 +404,7 @@ export function drawScenery(ctx, layers, W, H, stretchAt, place) {
   if (L.clouds?.on) {
     const s = L.clouds;
     const r = rng(s.seed);
-    for (const { x, y } of scatter(r, s.amount, W, H * 0.2, H * 0.52)) {
+    for (const { x, y } of scatter(r, s.amount, W, H, H * 0.2, H * 0.52)) {
       const rad = s.size * (0.65 + 0.35 * r());
       const lobes = cloudLobes(rad, r);
       // Centred vertically (lobes reach ~1r up, the base 0.25r down); reach covers the width and rim.
@@ -562,9 +580,13 @@ export function drawScenery(ctx, layers, W, H, stretchAt, place) {
   if (L.snow?.on) {
     const s = L.snow;
     const r = rng(s.seed);
-    for (const { x, y } of scatter(r, s.amount, W, H * 0.04, H * 0.85)) {
+    // Smaller flakes are drawn first so larger ones sit in front.
+    const flakes = scatter(r, s.amount, W, H, H * 0.04, H * 0.85).map(({ x, y }) => {
       const rad = s.size * (0.6 + 0.4 * r()) * 1.8; // 3× the original size
-      const rot = r() * Math.PI;
+      return { x, y, rad, rot: r() * Math.PI };
+    });
+    flakes.sort((a, b) => a.rad - b.rad);
+    for (const { x, y, rad, rot } of flakes) {
       place(x, y, rad, rot, (c) => { c.fillStyle = s.color; c.strokeStyle = s.color; snowflake(c, rad); });
     }
   }

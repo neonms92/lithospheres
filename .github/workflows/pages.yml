@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check mesh generator
-        run: node tests/mesh.test.mjs && node tests/spherewarp.test.mjs
+        run: node tests/mesh.test.mjs && node tests/spherewarp.test.mjs && node tests/scenery.test.mjs
       - uses: actions/configure-pages@v6
       - name: Collect site files
         run: |
