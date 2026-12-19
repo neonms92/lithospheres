@@ -215,6 +215,11 @@ designer.addEventListener('selection', () => { renderLayers(); renderSelection()
 designer.addEventListener('itemedit', () => syncSelectionInputs());
 
 $('grayscale').addEventListener('change', (e) => { designer.grayscale = e.target.checked; designer.redrawDisplay(); });
+$('ribbonRects').addEventListener('change', (e) => {
+  designer.ribbonRects = e.target.checked;
+  designer.changed();
+  renderSelection(); // Bend comes and goes with it
+});
 
 // ---------------------------------------------------------------- images / library
 function loadImage(src) {
@@ -757,7 +762,7 @@ const SETTINGS = [
     get: (it) => Math.round(it.size), set: (it, v) => { it.size = v; } },
   { key: 'rotation', label: 'Rotation °', min: -180, max: 180, step: 1,
     get: (it) => Math.round(it.rotation || 0), set: (it, v) => { it.rotation = v; } },
-  { key: 'bend', label: 'Bend °', min: -85, max: 85, step: 1, applies: (it) => it.type === 'text',
+  { key: 'bend', label: 'Bend °', min: -85, max: 85, step: 1, applies: (it) => designer.bandAngle(it) != null,
     get: (it) => Math.round(it.bend || 0), set: (it, v) => { it.bend = v; } },
   { key: 'opacity', label: 'Opacity %', min: 0, max: 100, step: 1,
     get: (it) => Math.round((it.opacity ?? 1) * 100), set: (it, v) => { it.opacity = v / 100; } },
@@ -1333,6 +1338,7 @@ function serialise() {
     app: 'lithospheres', version: 1,
     name: $('projectName').value.trim(),
     params: readParams(),
+    ...(designer.ribbonRects ? { ribbonRects: true } : {}),
     bg: {
       color: designer.bg.color, fit: designer.bg.fit, libId: designer.bg.libId,
       offsetX: designer.bg.offsetX, offsetY: designer.bg.offsetY, zoom: designer.bg.zoom, wrap: designer.bg.wrap,
@@ -1362,6 +1368,7 @@ async function deserialise(data) {
   syncTitle();
   writeParams({ autoContrast: 'off', ...(data.params || {}) }); // projects from before auto contrast keep their look
   syncAutoLevels(); // before the cut-outs below are rendered
+  designer.ribbonRects = $('ribbonRects').checked = data.ribbonRects === true;
   designer.bg.color = data.bg?.color || '#ffffff';
   designer.bg.fit = data.bg?.fit || 'cover';
   designer.bg.libId = data.bg?.libId ?? null;
@@ -1495,6 +1502,7 @@ function snapshot() {
   return {
     name: $('projectName').value,
     params: readParams(),
+    ribbonRects: designer.ribbonRects,
     bg: { ...designer.bg },
     bands: { ...designer.bands },
     layers: JSON.parse(JSON.stringify(designer.layers)),
@@ -1521,6 +1529,7 @@ function restoreSnapshot(s) {
     $('projectName').value = s.name;
     syncTitle();
     writeParams(s.params);
+    designer.ribbonRects = $('ribbonRects').checked = !!s.ribbonRects;
     designer.bg = { ...s.bg };
     designer.bands = { ...s.bands };
     designer.layers = JSON.parse(JSON.stringify(s.layers));
