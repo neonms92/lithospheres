@@ -519,12 +519,21 @@ function renderSceneryControls() {
     on.type = 'checkbox'; on.checked = L.on; on.autocomplete = 'off';
     on.id = `layer-${key}`;
     onLabel.append(on, document.createTextNode(` ${LAYER_DEFS[key].label}`));
-    const color = document.createElement('input');
-    color.type = 'color'; color.value = L.color; color.title = 'Layer color (dark prints thick, light prints thin)';
-    head.append(onLabel, color);
+    head.append(onLabel);
     const body = document.createElement('div');
     body.className = 'layer-body row';
     body.hidden = !L.on;
+    // Gray level like the background's: only brightness matters to a lithophane.
+    const grayLab = document.createElement('div');
+    grayLab.className = 'field';
+    grayLab.title = 'Layer gray level: 0 is black (thickest), 255 is white (thinnest)';
+    grayLab.textContent = 'Gray (0–255)';
+    const gray = numField({
+      min: 0, max: 255, step: 1, value: grayOf(L.color), swatch: true,
+      onInput: (v) => { L.color = grayHex(v); designer.changed(); },
+    });
+    grayLab.append(gray.el);
+    body.append(grayLab);
     for (const prop of ['amount', 'size', 'elev'].filter((k) => LAYER_CONTROLS[key][k])) {
       const [label, min, max, step] = LAYER_CONTROLS[key][prop];
       const lab = document.createElement('div');
@@ -557,7 +566,6 @@ function renderSceneryControls() {
       card.classList.toggle('on', L.on);
       designer.changed();
     });
-    color.addEventListener('input', () => { L.color = color.value; designer.changed(); });
     card.append(head, body);
     box.append(card);
   }
