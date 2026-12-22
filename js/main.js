@@ -525,7 +525,7 @@ function renderSceneryControls() {
     const body = document.createElement('div');
     body.className = 'layer-body row';
     body.hidden = !L.on;
-    for (const prop of ['amount', 'size']) {
+    for (const prop of ['amount', 'size', 'elev'].filter((k) => LAYER_CONTROLS[key][k])) {
       const [label, min, max, step] = LAYER_CONTROLS[key][prop];
       const lab = document.createElement('div');
       lab.className = 'field';
