@@ -3,15 +3,27 @@
 // drawn again on the other side.
 
 export const LAYER_DEFS = {
+  sun: { label: 'Sun', defaults: { on: false, color: '#ffffff', amount: 12, size: 90, elev: 70, seed: 5 } },
   stars: { label: 'Starbursts', defaults: { on: true, color: '#ffffff', amount: 40, size: 60, seed: 11 } },
+  clouds: { label: 'Clouds', defaults: { on: false, color: '#ffffff', amount: 10, size: 55, seed: 17 } },
   mountains: { label: 'Mountains', defaults: { on: true, color: '#111111', amount: 9, size: 45, seed: 23 } },
+  ocean: { label: 'Calm ocean', defaults: { on: false, color: '#262626', amount: 18, elev: 35, seed: 29 } },
+  dunes: { label: 'Sand dunes', defaults: { on: false, color: '#000000', amount: 3, size: 3, elev: 18, seed: 31 } },
+  palms: { label: 'Palm trees', defaults: { on: false, color: '#000000', amount: 9, size: 22, seed: 43 } },
   forest: { label: 'Forest', defaults: { on: true, color: '#000000', amount: 24, size: 30, seed: 37 } },
   snow: { label: 'Snowflakes', defaults: { on: true, color: '#ffffff', amount: 18, size: 50, seed: 51 } },
 };
-export const LAYER_ORDER = ['stars', 'mountains', 'forest', 'snow'];
+// Back to front: sky, then the far horizon, then the ground nearest the viewer.
+export const LAYER_ORDER = ['sun', 'stars', 'clouds', 'mountains', 'ocean', 'dunes', 'palms', 'forest', 'snow'];
 
-/** Per-layer slider meaning, for the UI. */
+/** Per-layer settings (any of amount, size, elev) and their meaning, for the UI. Elevations are % of the
+ * canvas height up from the bottom. */
 export const LAYER_CONTROLS = {
+  sun: { amount: ['Rays', 0, 36, 1], size: ['Size', 20, 250, 1], elev: ['Elevation %', 5, 95, 1] },
+  clouds: { amount: ['Cover %', 0, 100, 1], size: ['Size', 20, 200, 1] },
+  ocean: { amount: ['Ripples', 0, 60, 1], elev: ['Elevation %', 5, 90, 1] },
+  dunes: { amount: ['Frequency', 1, 40, 1], size: ['Amplitude %', 0, 30, 0.5], elev: ['Elevation %', 2, 90, 1] },
+  palms: { amount: ['Trees', 1, 60, 1], size: ['Height %', 8, 60, 1] },
   stars: { amount: ['Count', 5, 150, 1], size: ['Size', 15, 200, 1] },
   mountains: { amount: ['Peaks', 3, 24, 1], size: ['Height %', 10, 80, 1] },
   forest: { amount: ['Trees', 8, 120, 1], size: ['Height %', 8, 60, 1] },
@@ -97,6 +109,147 @@ function flakeArms(ctx, r, width) {
     }
     ctx.stroke();
     ctx.restore();
+  }
+}
+
+/**
+ * A sun: a plain disc at (x0, y0) joined, with no gap, to `rays` wedge-shaped rays of the same
+ * colour that run on around the whole sphere (as great circles, meeting again on the far side).
+ * Drawn per pixel on the sphere, so it is exact at any elevation and wraps seamlessly.
+ */
+function drawSun(ctx, W, H, x0, y0, radius, rays, spin, color) {
+  const R = H / Math.PI;
+  const lon0 = (x0 / W) * 2 * Math.PI, col0 = Math.min(Math.max((y0 / H) * Math.PI, 1e-6), Math.PI - 1e-6);
+  const c = [Math.sin(col0) * Math.cos(lon0), Math.sin(col0) * Math.sin(lon0), Math.cos(col0)];
+  const e = [-Math.sin(lon0), Math.cos(lon0), 0];
+  const n = [-Math.cos(col0) * Math.cos(lon0), -Math.cos(col0) * Math.sin(lon0), Math.sin(col0)];
+  const m = /^#?([0-9a-f]{6})$/i.exec(color);
+  const rgb = m ? parseInt(m[1], 16) : 0xffffff;
+  const cr = rgb >> 16, cg = (rgb >> 8) & 255, cb = rgb & 255;
+  const k = Math.max(0, Math.round(rays));
+  const step = k ? (2 * Math.PI) / k : 0, half = step / 4; // rays and gaps equally wide
+  const img = new ImageData(W, H);
+  const px = img.data;
+  const sinLon = new Float64Array(W), cosLon = new Float64Array(W);
+  for (let x = 0; x < W; x++) { const l = ((x + 0.5) / W) * 2 * Math.PI; sinLon[x] = Math.sin(l); cosLon[x] = Math.cos(l); }
+  for (let y = 0; y < H; y++) {
+    const col = ((y + 0.5) / H) * Math.PI, st = Math.sin(col), ct = Math.cos(col);
+    for (let x = 0; x < W; x++) {
+      const p0 = st * cosLon[x], p1 = st * sinLon[x];
+      const dot = Math.min(1, Math.max(-1, p0 * c[0] + p1 * c[1] + ct * c[2]));
+      const ang = Math.acos(dot);
+      let a = Math.min(1, Math.max(0, radius - ang * R + 0.5)); // the disc, anti-aliased
+      if (k && a < 1) {
+        const bearing = Math.atan2(p0 * e[0] + p1 * e[1], p0 * n[0] + p1 * n[1] + ct * n[2]) - spin;
+        let d = ((bearing % step) + step) % step; // angle from the nearest ray's centre
+        if (d > step / 2) d = step - d;
+        const edge = R * Math.sin(ang) * (half - d); // px inside the ray's edge
+        a = Math.max(a, Math.min(1, Math.max(0, edge + 0.5)));
+      }
+      if (a > 0) {
+        const i = (y * W + x) * 4;
+        px[i] = cr; px[i + 1] = cg; px[i + 2] = cb; px[i + 3] = Math.round(a * 255);
+      }
+    }
+  }
+  const tmp = new OffscreenCanvas(W, H);
+  tmp.getContext('2d').putImageData(img, 0, 0);
+  ctx.drawImage(tmp, 0, 0);
+}
+
+/** A puffy cloud: overlapping round lobes over a flat base, about 3r wide and 1.2r tall. */
+function cloudLobes(r, rand) {
+  const lobes = [];
+  const n = 5 + Math.floor(rand() * 3);
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n; // 0..1 across the cloud
+    const hump = Math.sin(t * Math.PI); // taller in the middle
+    const rad = r * (0.3 + 0.32 * hump) * (0.85 + 0.3 * rand());
+    lobes.push([(t - 0.5) * r * 2.3, r * 0.25 - rad, rad]);
+  }
+  return lobes;
+}
+
+function cloud(ctx, r, lobes) {
+  const color = ctx.fillStyle;
+  const x0 = lobes[0][0] - lobes[0][2] * 0.6, x1 = lobes[lobes.length - 1][0] + lobes[lobes.length - 1][2] * 0.6;
+  const shape = (grow) => {
+    ctx.beginPath();
+    for (const [x, y, rad] of lobes) { ctx.moveTo(x + rad + grow, y); ctx.arc(x, y, rad + grow, 0, Math.PI * 2); }
+    ctx.fill();
+    // Flat base with rounded ends.
+    const bh = r * 0.3;
+    ctx.beginPath();
+    ctx.roundRect(x0 - grow, r * 0.25 - bh - grow, x1 - x0 + 2 * grow, bh + 2 * grow, bh / 2 + grow);
+    ctx.fill();
+  };
+  // A contrasting rim first (like snowflakes), so clouds show on light and dark skies alike.
+  ctx.fillStyle = isLight(color) ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.5)';
+  shape(Math.max(2.5, r * 0.05));
+  ctx.fillStyle = color;
+  shape(0);
+}
+
+/** A palm silhouette standing at (0, 0), h tall: a tapering, curving trunk and drooping fronds. */
+function palm(ctx, h, lean, rand) {
+  // Trunk: a quadratic curve from the base to the crown, drawn as a tapering band.
+  const top = [lean * h * 0.32, -h];
+  const ctl = [lean * h * 0.02, -h * 0.55];
+  const at = (t) => [
+    (1 - t) * (1 - t) * 0 + 2 * (1 - t) * t * ctl[0] + t * t * top[0],
+    (1 - t) * (1 - t) * 0 + 2 * (1 - t) * t * ctl[1] + t * t * top[1],
+  ];
+  const left = [], right = [];
+  const N = 16;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const [x, y] = at(t);
+    const w = h * (0.045 - 0.022 * t);
+    left.push([x - w, y]); right.push([x + w, y]);
+  }
+  ctx.beginPath();
+  ctx.moveTo(...left[0]);
+  for (const p of left) ctx.lineTo(...p);
+  for (const p of right.reverse()) ctx.lineTo(...p);
+  ctx.closePath(); ctx.fill();
+  // Fronds: arching leaves fanning out from the crown (some up, most sideways), drooping at the
+  // tips, with a saw-toothed lower edge for the leaflets.
+  const [cx, cy] = top;
+  const angles = [-110, -80, -50, -22, 22, 50, 80, 110, -6 + 12 * rand()];
+  for (const deg of angles) {
+    const a = ((deg + 10 * (rand() - 0.5)) * Math.PI) / 180;
+    const side = Math.sign(Math.sin(a)) || 1;
+    const L = h * (0.55 + 0.12 * rand()) * (Math.abs(deg) < 30 ? 0.6 : 1);
+    const p1 = [cx + Math.sin(a) * L * 0.5, cy - Math.cos(a) * L * 0.5];
+    const p2 = [p1[0] + side * L * (0.3 + 0.25 * Math.abs(Math.sin(a))), p1[1] + L * (0.3 + 0.45 * Math.abs(Math.sin(a)))];
+    const along = (t) => [
+      (1 - t) * (1 - t) * cx + 2 * (1 - t) * t * p1[0] + t * t * p2[0],
+      (1 - t) * (1 - t) * cy + 2 * (1 - t) * t * p1[1] + t * t * p2[1],
+    ];
+    const upper = [], lower = [];
+    const M = 14;
+    for (let i = 0; i <= M; i++) {
+      const t = i / M;
+      const [x, y] = along(t);
+      const [nx0, ny0] = along(Math.min(1, t + 0.01)), [px0, py0] = along(Math.max(0, t - 0.01));
+      let dx = nx0 - px0, dy = ny0 - py0;
+      const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+      const nx = -dy * side, ny = dx * side; // normal pointing up/out of the arch
+      const w = h * 0.04 * Math.sin(Math.PI * Math.min(1, t * 1.15 + 0.08));
+      upper.push([x - nx * w * 0.35, y - ny * w * 0.35]);
+      // Leaflets: every other sample juts out further and back toward the crown.
+      const tooth = i % 2 ? 2.2 : 0.8;
+      lower.push([x + nx * w * tooth - dx * w * (i % 2 ? 0.8 : 0), y + ny * w * tooth - dy * w * (i % 2 ? 0.8 : 0)]);
+    }
+    ctx.beginPath();
+    ctx.moveTo(...upper[0]);
+    for (const q of upper) ctx.lineTo(...q);
+    for (const q of lower.reverse()) ctx.lineTo(...q);
+    ctx.closePath(); ctx.fill();
+  }
+  // Coconuts under the crown.
+  for (const dx of [-0.03, 0.025, 0]) {
+    ctx.beginPath(); ctx.arc(cx + dx * h, cy + h * (dx === 0 ? 0.05 : 0.035), h * 0.028, 0, Math.PI * 2); ctx.fill();
   }
 }
 
@@ -189,10 +342,27 @@ function range(seed, peaks, W, baseY, amp) {
 }
 
 /**
+ * The dune ridge: a smooth wave `freq` times around the sphere (so it repeats seamlessly), its
+ * middle `elev` % of the height up from the bottom, rising and falling `amp` % of the height.
+ * A small seeded overtone keeps the dunes from all looking alike.
+ */
+function duneRidge(d, W, H) {
+  const r = rng(d.seed);
+  const f = Math.max(1, Math.round(d.amount));
+  const ph1 = r() * 2 * Math.PI, ph2 = r() * 2 * Math.PI;
+  const mid = H * (1 - d.elev / 100), amp = (d.size / 100) * H;
+  return (x) => {
+    const t = (2 * Math.PI * f * x) / W;
+    return mid - amp * (0.8 * Math.sin(t + ph1) + 0.2 * Math.sin(2 * t + ph2));
+  };
+}
+
+/**
  * Draw the enabled layers onto ctx (canvas W×H). Layers are opaque and drawn back to front
- * (stars, mountains, forest, snow), so nearer scenery hides what's behind it.
+ * (see LAYER_ORDER), so nearer scenery hides what's behind it.
  * @param stretchAt  y -> horizontal stretch that keeps shapes round on the sphere
- * @param place      optional (x, y, reach, rot, draw) that lays one star or snowflake on the canvas:
+ * @param place      optional (x, y, reach, rot, draw) that lays one small shape (star, cloud,
+ *                   snowflake) on the canvas:
  *                   draw(ctx) paints it unrotated around (0, 0) within `reach` px. Without it, shapes
  *                   are stretched sideways by stretchAt(y).
  */
@@ -206,12 +376,36 @@ export function drawScenery(ctx, layers, W, H, stretchAt, place) {
     });
   };
 
+  if (L.sun?.on) {
+    const s = L.sun;
+    const r = rng(s.seed);
+    // Faces the front (u = 0.5) by default; Shuffle moves it round and turns its rays.
+    const x = s.seed === LAYER_DEFS.sun.defaults.seed ? W / 2 : r() * W;
+    drawSun(ctx, W, H, x, H * (1 - s.elev / 100), s.size, s.amount, r() * Math.PI, s.color);
+  }
+
   if (L.stars?.on) {
     const s = L.stars;
     const r = rng(s.seed);
     for (const { x, y } of scatter(r, s.amount, W, H, H * 0.05, H * 0.95)) {
       const rad = s.size * (0.45 + 0.55 * Math.pow(r(), 1.6));
       place(x, y, rad, 0, (c) => { c.fillStyle = s.color; starburst(c, rad); });
+    }
+  }
+
+  if (L.clouds?.on) {
+    const s = L.clouds;
+    const r = rng(s.seed);
+    // Cover % sets how many clouds it takes to fill that share of the sky band (they may overlap).
+    const y0 = H * 0.18, y1 = H * 0.55, R = H / Math.PI;
+    const band = 2 * Math.PI * R * R * (Math.cos((Math.PI * y0) / H) - Math.cos((Math.PI * y1) / H));
+    const one = 2.2 * (s.size * 0.83) ** 2; // a cloud's area, roughly
+    const count = Math.min(400, Math.round(((s.amount / 100) * band) / one));
+    for (const { x, y } of scatter(r, count, W, H, y0, y1)) {
+      const rad = s.size * (0.65 + 0.35 * r());
+      const lobes = cloudLobes(rad, r);
+      // Centred vertically (lobes reach ~1r up, the base 0.25r down); reach covers the width and rim.
+      place(x, y, rad * 1.6 + 3, 0, (c) => { c.translate(0, rad * 0.38); c.fillStyle = s.color; cloud(c, rad, lobes); });
     }
   }
 
@@ -272,6 +466,71 @@ export function drawScenery(ctx, layers, W, H, stretchAt, place) {
         ctx.fill();
       });
       ctx.restore();
+    }
+  }
+
+  if (L.ocean?.on) {
+    const o = L.ocean;
+    const r = rng(o.seed);
+    const horizon = H * (1 - o.elev / 100);
+    ctx.fillStyle = o.color;
+    ctx.fillRect(0, horizon, W, H - horizon);
+    // Ripples: thin, light, lens-shaped glints. Rows spread out toward the viewer (perspective),
+    // and nearer glints are longer and thicker.
+    ctx.fillStyle = mix(o.color, '#ffffff', 0.45);
+    const rows = Math.round(o.amount);
+    for (let i = 0; i < rows; i++) {
+      const t = Math.pow((i + 0.5 + 0.3 * (r() - 0.5)) / rows, 1.6); // 0 = horizon, 1 = bottom
+      const y = horizon + 4 + t * (H - horizon - 8);
+      const len = 40 + 220 * t;
+      const thick = 1.5 + 5 * t;
+      const per = Math.max(3, Math.round(W / (len * 2.2)));
+      for (let j = 0; j < per; j++) {
+        const x = ((j + 0.2 + 0.6 * r() + (i % 2) * 0.5) / per) * W % W;
+        const l = len * (0.6 + 0.6 * r());
+        wrapped(ctx, W, x, l / 2, (cx) => {
+          ctx.beginPath();
+          ctx.moveTo(cx - l / 2, y);
+          ctx.quadraticCurveTo(cx, y - thick, cx + l / 2, y);
+          ctx.quadraticCurveTo(cx, y + thick, cx - l / 2, y);
+          ctx.fill();
+        });
+      }
+    }
+  }
+
+  if (L.dunes?.on) {
+    const d = L.dunes;
+    const ridge = duneRidge(d, W, H);
+    ctx.fillStyle = d.color;
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 4) ctx.lineTo(x, ridge(x));
+    ctx.lineTo(W, ridge(W));
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  if (L.palms?.on) {
+    const t = L.palms;
+    const r = rng(t.seed);
+    const treeH = (t.size / 100) * H;
+    // Palms stand on the dune line (the dunes' settings, whether or not the dunes are shown).
+    const ground = duneRidge({ ...LAYER_DEFS.dunes.defaults, ...L.dunes }, W, H);
+    ctx.fillStyle = t.color;
+    const trees = [];
+    for (let i = 0; i < t.amount; i++) {
+      trees.push({ x: ((i + 0.2 + 0.6 * r()) / t.amount) * W, h: treeH * (0.65 + 0.35 * r()), lean: (r() - 0.5) * 1.4 });
+    }
+    trees.sort((a, b) => a.h - b.h);
+    for (const tr of trees) {
+      const y = ground(((tr.x % W) + W) % W) + treeH * 0.03;
+      const sx = stretchAt(y - tr.h / 2);
+      const fr = rng(Math.floor(tr.x * 1000) + t.seed);
+      wrapped(ctx, W, tr.x, tr.h * 0.6 * sx, (cx) => {
+        ctx.save(); ctx.translate(cx, y); ctx.scale(sx, 1); palm(ctx, tr.h, tr.lean, fr); ctx.restore();
+      });
     }
   }
 
