@@ -680,6 +680,10 @@ function buildHookRing(mb, n, res) {
     // diagonal from the knuckle to the band, to keep the hook's mouth wide.
     const yArm = -h.rhoAt(0) + h.bw / 2;
     F.polyPrism([[-half, yA + h.r + h.g], [-xb, yA + h.rb + h.g], [xb, yA + h.rb + h.g], [half, yA + h.r + h.g], [half, yArm], [0, yArm]], 0, h.H);
+    // Footing: on the bed the knuckle is only a thin line, apart from the arm, so each hook's first
+    // layer was two loose islands. Fill under the knuckle, between that line and the arm, as deep as
+    // the knuckle is solid below the bore (clear of the shaft), so the hook starts as one piece.
+    F.box(-xb, xb, yA, yA + h.rb + h.g + 0.3, 0, h.r - h.rb - 0.1);
     // …turning into a band that curls around the hole's centre, with a round tip.
     const N = Math.max(64, Math.round((h.theta * h.rho1) / (step * 0.5)));
     const at = (sA) => { const a = -Math.PI / 2 + sA, rho = h.rhoAt(sA); return [rho * Math.cos(a), rho * Math.sin(a)]; };
